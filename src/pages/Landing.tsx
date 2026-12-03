@@ -30,12 +30,12 @@ const CountUp = lazy(() => import('../components/CountUp/CountUp'))
 import StarBorder from '../components/StarBorder/StarBorder'
 
 const MOCK_BIN_DATA = [
-  { label: 'türkçe hip hop', tracks: 104, artists: 41 },
-  { label: 'rock', tracks: 58, artists: 21 },
-  { label: 'anadolu rock', tracks: 55, artists: 33 },
-  { label: 'arabesk', tracks: 42, artists: 26 },
-  { label: 'amped', tracks: 311, artists: 231 },
-  { label: 'deep', tracks: 293, artists: 238 },
+  { label: '2010s', tracks: 556, artists: 368 },
+  { label: '2020s', tracks: 460, artists: 317 },
+  { label: 'Over 2 years ago', tracks: 901, artists: 577 },
+  { label: 'In the last month', tracks: 22, artists: 19 },
+  { label: 'Medium', tracks: 837, artists: 554 },
+  { label: 'explicit', tracks: 279, artists: 163 },
 ]
 
 export default function Landing() {
@@ -66,12 +66,12 @@ export default function Landing() {
   ]
   const heroCopy =
     lang === 'tr'
-      ? 'Cartridge, Beğenilenlerin veya herhangi bir listeni tür, mod ve on yıl kutularına ayırır — sonra kutuyu tek tıkla yeni bir Spotify listesine dönüştürür.'
-      : 'Cartridge sorts your Liked Songs or any playlist into genre, mood and decade bins — then turns any bin into a new Spotify playlist in one click.'
+      ? 'Cartridge, Beğenilenlerin veya kendi listelerini sanatçı, yıl ve süre kutularına ayırır — sonra kutuyu tek tıkla yeni bir Spotify listesine dönüştürür.'
+      : 'Cartridge sorts your Liked Songs or your playlists into artist, decade and date-added bins — then turns any bin into a new Spotify playlist in one click.'
   const rotatorWords =
     lang === 'tr'
-      ? ['tür kutuları', 'mod kutuları', 'on yıl kutuları', 'enerji rampaları', 'tek tıklık listeler']
-      : ['genre bins', 'mood bins', 'decade bins', 'energy ramps', 'one-click playlists']
+      ? ['sanatçı kutuları', 'on yıl kutuları', 'akıllı filtreler', 'enerji rampaları', 'tek tıklık listeler']
+      : ['artist bins', 'decade bins', 'smart filters', 'energy ramps', 'one-click playlists']
   const [bgFailed, setBgFailed] = useState(false)
   // /callback redirects here with ?auth=failed — surface it instead of
   // silently landing the user with no feedback.
@@ -218,13 +218,13 @@ export default function Landing() {
             </Suspense>
           </p>
           <div className="stat-strip">
-            <div className="stat glow-box"><Suspense fallback={<strong>13</strong>}><strong><CountUp to={13} /></strong></Suspense><span>{t('statCats')}</span></div>
+            <div className="stat glow-box"><Suspense fallback={<strong>9</strong>}><strong><CountUp to={9} /></strong></Suspense><span>{t('statCats')}</span></div>
             <div className="stat glow-box"><Suspense fallback={<strong>100</strong>}><strong><CountUp to={100} suffix="%" /></strong></Suspense><span>{t('statCov')}</span></div>
             <div className="stat glow-box"><Suspense fallback={<strong>1</strong>}><strong><CountUp to={1} /></strong></Suspense><span>{t('statExp')}</span></div>
           </div>
           <div className="logo-marquee" aria-hidden="true">
             <div className="logo-track">
-              {['GENRES', 'MOODS', 'STYLES', 'DECADES', 'ENERGY', 'BPM', 'VALENCE', 'STAGING'].concat(['GENRES', 'MOODS', 'STYLES', 'DECADES', 'ENERGY', 'BPM', 'VALENCE', 'STAGING']).map((w, i) => (
+              {['ARTISTS', 'YEARS', 'DECADES', 'ADDED', 'DURATION', 'STYLES', 'FILTERS', 'STAGING'].concat(['ARTISTS', 'YEARS', 'DECADES', 'ADDED', 'DURATION', 'STYLES', 'FILTERS', 'STAGING']).map((w, i) => (
                 <span key={i} className="logo-chip">{w} ✦</span>
               ))}
             </div>
@@ -252,7 +252,7 @@ export default function Landing() {
         </div>
         <div className="hero-preview glow-box" aria-hidden="true">
           <div className="preview-head">
-            <span>GENRES</span>
+            <span>BINS</span>
             <span>{t('genresBins')}</span>
           </div>
           {MOCK_BIN_DATA.map((b) => (

@@ -2,7 +2,20 @@ import { useRef, useState } from 'react'
 import { Check } from 'lucide-react'
 import { CartesianGrid, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from 'recharts'
 import type { Track } from '../lib/types'
+import { CHART } from '../lib/plot/theme'
 import { boxSelectBounds, DRAG_THRESHOLD_PX, pointsInBox } from '../lib/plot/boxSelect'
+
+const AXIS_NAMES = {
+  danceability: 'Danceability',
+  energy: 'Energy',
+  valence: 'Valence (mood)',
+  bpm: 'BPM',
+  acousticness: 'Acousticness',
+  speechiness: 'Speechiness',
+  liveness: 'Liveness',
+  loudness: 'Loudness (dB)',
+  popularity: 'Popularity',
+} as const
 
 export type PlotAxis =
   | 'energy'
@@ -34,7 +47,9 @@ export default function PlotView({
 }) {
   const [xAxis, setXAxis] = useState<PlotAxis>('danceability')
   const [yAxis, setYAxis] = useState<PlotAxis>('energy')
-  const [sizeAxis, setSizeAxis] = useState<PlotAxis>('popularity')
+  const hasPopularity = tracks.some((t) => t.popularity >= 0)
+  const [sizeChoice, setSizeAxis] = useState<PlotAxis | 'none'>('none')
+  const sizeAxis = sizeChoice === 'popularity' && !hasPopularity ? 'none' : sizeChoice
   // Box-select drag state: data-space anchor + pixel-space live rect.
   const dragStartData = useRef<{ x: number; y: number } | null>(null)
   const dragStartPx = useRef<{ x: number; y: number } | null>(null)
@@ -81,25 +96,19 @@ export default function PlotView({
     return [0, 100]
   }
 
-  const axisOptions = (
-    <>
-      <option value="danceability">Danceability</option>
-      <option value="energy">Energy</option>
-      <option value="valence">Valence (Mood)</option>
-      <option value="bpm">BPM</option>
-      <option value="acousticness">Acousticness</option>
-      <option value="speechiness">Speechiness</option>
-      <option value="liveness">Liveness</option>
-      <option value="loudness">Loudness (dB)</option>
-      <option value="popularity">Popularity</option>
-    </>
-  )
+  const axisOptions = (Object.keys(AXIS_NAMES) as PlotAxis[])
+    .filter((axis) => axis !== 'popularity' || hasPopularity)
+    .map((axis) => (
+      <option key={axis} value={axis}>
+        {AXIS_NAMES[axis]}
+      </option>
+    ))
 
   const data = tracks
     .filter((track) => track.audioFeatures)
     .slice(0, 1200)
     .map((track) => {
-      const rawSize = getMetricValue(track, sizeAxis)
+      const rawSize = sizeAxis === 'none' ? 1 : getMetricValue(track, sizeAxis)
       // Loudness is negative (dB): shift to a positive spread so the
       // size scale never gets a degenerate all-constant domain (NaN bubbles).
       const z = sizeAxis === 'loudness' ? Math.max(rawSize + 60, 4) : Math.max(rawSize, 8)
@@ -121,14 +130,13 @@ export default function PlotView({
     <section className="plot-view">
       <div className="plot-heading" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
         <div>
-          <p className="kicker">Interactive audio matrix</p>
           <h2>
-            {xAxis.toUpperCase()} vs {yAxis.toUpperCase()} · Size: {sizeAxis.toUpperCase()}
+            {AXIS_NAMES[yAxis]} × {AXIS_NAMES[xAxis]}
           </h2>
-          <p>Bubble size reflects {sizeAxis}. Click any point to add to staging, drag a box to stage many at once.</p>
+          <p>Click a point to stage it, or drag a box to stage many.</p>
         </div>
 
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+        <div className="plot-controls">
           <label style={{ fontSize: 11, fontWeight: 650, display: 'flex', alignItems: 'center', gap: 6 }}>
             X axis:
             <select value={xAxis} onChange={(e) => setXAxis(e.target.value as PlotAxis)}>
@@ -145,7 +153,8 @@ export default function PlotView({
 
           <label style={{ fontSize: 11, fontWeight: 650, display: 'flex', alignItems: 'center', gap: 6 }}>
             Size:
-            <select value={sizeAxis} onChange={(e) => setSizeAxis(e.target.value as PlotAxis)}>
+            <select value={sizeAxis} onChange={(e) => setSizeAxis(e.target.value as PlotAxis | 'none')}>
+              <option value="none">Same size</option>
               {axisOptions}
             </select>
           </label>
@@ -160,12 +169,12 @@ export default function PlotView({
         >
           <Check size={13} /> Add first {Math.min(100, data.length)} plotted to staging
         </button>
-        <span className="plot-hint">Showing {data.length.toLocaleString()} points · X / Y / Size</span>
+        <span className="plot-hint">Showing {data.length.toLocaleString()} of {tracks.length.toLocaleString()} tracks</span>
       </div>
 
-      <div className="chart-shell" style={{ marginTop: 20 }}>
+      <div className="chart-shell">
         <div ref={chartShellRef} style={{ position: 'relative', cursor: 'crosshair' }}>
-        <ResponsiveContainer width="100%" height={480}>
+        <ResponsiveContainer width="100%" height={440}>
           <ScatterChart
             margin={{ top: 18, right: 22, bottom: 30, left: 0 }}
             onMouseDown={(s) => {
@@ -204,14 +213,14 @@ export default function PlotView({
               setDragRect(null)
             }}
           >
-            <CartesianGrid stroke="#2b2119" />
+            <CartesianGrid stroke={CHART.grid} />
             <XAxis
               type="number"
               dataKey="x"
               name={xAxis}
               domain={axisDomain(xAxis)}
               tick={{ fontSize: 11, fill: '#b0a491' }}
-              label={{ value: `${xAxis.toUpperCase()}${xAxis === 'loudness' ? ' dB' : xAxis === 'bpm' ? '' : ' %'}`, position: 'bottom', offset: 15, style: { fill: '#7d6f61', fontSize: 11 } }}
+              label={{ value: AXIS_NAMES[xAxis], position: 'bottom', offset: 15, style: { fill: CHART.label, fontSize: 11 } }}
             />
             <YAxis
               type="number"
@@ -219,9 +228,9 @@ export default function PlotView({
               name={yAxis}
               domain={axisDomain(yAxis)}
               tick={{ fontSize: 11, fill: '#b0a491' }}
-              label={{ value: `${yAxis.toUpperCase()}${yAxis === 'loudness' ? ' dB' : yAxis === 'bpm' ? '' : ' %'}`, angle: -90, position: 'left', offset: 10, style: { fill: '#7d6f61', fontSize: 11 } }}
+              label={{ value: AXIS_NAMES[yAxis], angle: -90, position: 'left', offset: 10, style: { fill: CHART.label, fontSize: 11 } }}
             />
-            <ZAxis type="number" dataKey="z" range={[30, 220]} />
+            <ZAxis type="number" dataKey="z" range={sizeAxis === 'none' ? [64, 64] : [50, 240]} />
             <Tooltip
               cursor={{ strokeDasharray: '3 3' }}
               content={({ active, payload }) => {
@@ -231,7 +240,7 @@ export default function PlotView({
                     <div style={{ background: '#100c09', color: '#ffffff', padding: '8px 12px', borderRadius: 6, fontSize: 12, border: '1px solid #2b2119' }}>
                       <strong>{p.name}</strong>
                       <div style={{ color: '#b0a491' }}>{p.artist}</div>
-                      <div style={{ color: '#fb7c1f', marginTop: 4 }}>
+                      <div style={{ color: '#ffffff', marginTop: 4 }}>
                         {p.bpm} BPM · Energy {p.energy}% · Mood (Valence) {p.valence}%
                       </div>
                     </div>
@@ -243,7 +252,11 @@ export default function PlotView({
             <Scatter
               name="Tracks"
               data={data}
-              fill="#fb7c1f"
+              fill={CHART.mark}
+              fillOpacity={0.65}
+              stroke={CHART.surface}
+              strokeWidth={1}
+              isAnimationActive={false}
               onClick={(point) => {
                 const p = point as unknown as { payload?: { id?: string }; id?: string }
                 const id = p.payload?.id ?? p.id

@@ -1,13 +1,11 @@
-import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { BrowserRouter, Link, Route, Routes, useLocation, useSearchParams } from 'react-router-dom'
 import Landing from './pages/Landing'
 import Callback from './pages/Callback'
 import NotFound from './pages/NotFound'
 import {
   Check,
-  Disc,
   Download,
-  ExternalLink,
   Headphones,
   History,
   Layers,
@@ -23,6 +21,9 @@ import {
   X,
 } from 'lucide-react'
 import './modern.css'
+import './studio.css'
+import { DualRange, Menu, Toast, type Notice } from './components/Studio/ui'
+import { useMediaQuery, useVirtualRows } from './components/Studio/hooks'
 import { getAccessToken, getValidAccessToken, loginWithSpotify, logout } from './lib/spotify/auth'
 import { syncPlaylistTracks, syncSavedTracks, syncAllTracks, getLastSync, type SyncProgress } from './lib/cache/hydration'
 import { clearLibrary, database, type SyncHistoryRecord } from './lib/cache/database'
@@ -82,9 +83,15 @@ type SortKey =
   | 'liveness'
 
 // OYM parity: cap rendered rows, always export the full selection
-const MAX_TRACK_ROWS = 5000
+const ROW_HEIGHT = 40
 const MAX_STAGING_ROWS = 400
-const MAX_MOBILE_ROWS = 200
+const MOBILE_PAGE = 100
+const COLUMNS_KEY = 'cartridge.columns.v1'
+// Optional table columns with their 1-based position
+const COLUMNS = [
+  ['ARTIST', 5], ['TOP GENRE', 6], ['YEAR', 7], ['ADDED', 8], ['BPM', 9], ['NRGY', 10], ['DNC', 11],
+  ['VAL', 12], ['ACOU', 13], ['SPCH', 14], ['LOUD', 15], ['LIVE', 16], ['POP', 17], ['DUR', 18],
+] as const
 
 const VALID_TABS: Tab[] = ['tracks', 'plots', 'staging', 'compare', 'stats', 'duplicates']
 const VALID_CATEGORIES: OYMCategory[] = ['genres', 'families', 'artists', 'years', 'tempo', 'moods', 'styles', 'decades', 'added', 'popularity', 'duration', 'sources', 'custom']
@@ -137,12 +144,29 @@ function Studio() {
   const [lastSync, setLastSync] = useState<SyncHistoryRecord | null>(null)
   const [spotifyLiveCount, setSpotifyLiveCount] = useState<number | null>(null)
   const [syncProgress, setSyncProgress] = useState<SyncProgress | null>(null)
-  const [notice, setNotice] = useState<{
-    message: string
-    url?: string
-    type?: 'info' | 'success' | 'error'
-    action?: { label: string; onClick: () => void }
-  } | null>(null)
+  const [notice, setNotice] = useState<Notice | null>(null)
+  const dismissNotice = useCallback(() => setNotice(null), [])
+  const [binsOpen, setBinsOpen] = useState(false)
+  const [binSort, setBinSort] = useState<'count' | 'name'>('count')
+  const [mobileLimit, setMobileLimit] = useState(MOBILE_PAGE)
+  const isMobile = useMediaQuery('(max-width: 640px)')
+  const [hiddenColumns, setHiddenColumns] = useState<string[]>(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(COLUMNS_KEY) || '[]')
+      return Array.isArray(raw) ? raw : []
+    } catch {
+      return []
+    }
+  })
+  const toggleColumn = (name: string) => {
+    const next = hiddenColumns.includes(name) ? hiddenColumns.filter((c) => c !== name) : [...hiddenColumns, name]
+    setHiddenColumns(next)
+    try {
+      localStorage.setItem(COLUMNS_KEY, JSON.stringify(next))
+    } catch {
+      // per-viewer convenience only
+    }
+  }
   const [tab, setTab] = useState<Tab>(() => {
     // Share links (?tab=…) win over the restored session.
     const fromUrl = searchParams.get('tab')
@@ -342,6 +366,7 @@ function Studio() {
         hasMissing = true
         return {
           ...t,
+          audioEstimated: true,
           audioFeatures: estimateAudioFeatures(
             { id: t.id, name: t.name, duration_ms: t.durationMs, popularity: t.popularity, release_date: t.releaseDate || undefined },
             t.artistGenres
@@ -512,7 +537,7 @@ function Studio() {
         getLastSync().then(setLastSync).catch(() => {})
         setSyncProgress(null)
         setNotice({
-          message: warningMsg || `Organized "${result.playlistName}": ${result.tracks.length.toLocaleString()} tracks ready in genre bins!`,
+          message: warningMsg || `Organized "${result.playlistName}": ${result.tracks.length.toLocaleString()} tracks sorted into bins!`,
           type: warningMsg ? 'info' : 'success',
         })
         if (!warningMsg) notifySyncDone(`Organized "${result.playlistName}": ${result.tracks.length} tracks.`)
@@ -683,13 +708,22 @@ useEffect(() => {
     }
   }, [tracks.length, activeBinId, allOYMBins])
 
+  // Without any genre data the Genres category is just one giant bin: hide it
+  const genresMissing = useMemo(() => tracks.length > 0 && !tracks.some((tr) => tr.artistGenres.length), [tracks])
+  useEffect(() => {
+    if (!genresMissing || activeCategory !== 'genres') return
+    setActiveCategory('artists')
+    setActiveBinId('all')
+  }, [genresMissing, activeCategory])
+
   // Current category bins
   const currentCategoryBins = useMemo(() => {
-    const list = allOYMBins[activeCategory] || []
+    const base = allOYMBins[activeCategory] || []
+    const list = binSort === 'name' ? [...base].sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true })) : base
     if (!binSearch.trim()) return list
     const q = binSearch.toLowerCase()
     return list.filter((b) => b.label.toLowerCase().includes(q) || genreLabel(b.label, lang).toLowerCase().includes(q))
-  }, [allOYMBins, activeCategory, binSearch, lang])
+  }, [allOYMBins, activeCategory, binSearch, binSort, lang])
 
   // Find active bin object across all categories
   const activeBinObject = useMemo<OYMBin | null>(() => {
@@ -848,6 +882,13 @@ useEffect(() => {
     binIndex,
   ])
 
+  const virtual = useVirtualRows(filteredTracks.length, ROW_HEIGHT)
+  const hasPopularity = useMemo(() => tracks.some((tr) => tr.popularity >= 0), [tracks])
+  const hasEstimates = useMemo(() => tracks.some((tr) => tr.audioEstimated), [tracks])
+  const hiddenColumnCss = COLUMNS.filter(([name]) => hiddenColumns.includes(name) || (name === 'POP' && !hasPopularity))
+    .map(([, n]) => `.table-wrap tr:not(.spacer) > :nth-child(${n}){display:none}`)
+    .join('')
+
   // Selected tracks for staging with optional order (incl. DJ flow order)
   const stagedTracks = useMemo(() => {
     const list = tracks.filter((t) => selectedIds.has(t.id))
@@ -981,6 +1022,9 @@ useEffect(() => {
       return [{ key, direction: -1 as const }, ...current.filter((item) => item.key !== key)].slice(0, 5)
     })
   }
+
+  const sortMark = (key: SortKey) => (sorts[0]?.key === key ? (sorts[0].direction === 1 ? ' ↑' : ' ↓') : '')
+  const sortState = (key: SortKey) => (sorts[0]?.key === key ? (sorts[0].direction === 1 ? 'ascending' : 'descending') : undefined)
 
   // Generic Spotify Playlist Creator & Exporter
   const createAndExportPlaylist = async (title: string, trackList: Track[], desc: string) => {
@@ -1168,25 +1212,6 @@ useEffect(() => {
   const avgEnergy = featureTracks.length ? Math.round((featureTracks.reduce((sum, t) => sum + (t.audioFeatures?.energy || 0), 0) / featureTracks.length) * 100) : null
   const avgValence = featureTracks.length ? Math.round((featureTracks.reduce((sum, t) => sum + (t.audioFeatures?.valence || 0), 0) / featureTracks.length) * 100) : null
 
-  // OYM-style collection summary: "Looks like you really enjoy X and Y..."
-  const collectionSummary = useMemo(() => {
-    if (!tracks.length) return null
-    const genreCount = new Map<string, number>()
-    tracks.forEach((t) =>
-      t.artistGenres.forEach((g) => genreCount.set(g, (genreCount.get(g) || 0) + 1))
-    )
-    const artistCount = new Map<string, number>()
-    tracks.forEach((t) => {
-      const first = t.artist.split(',')[0]?.trim()
-      if (first) artistCount.set(first, (artistCount.get(first) || 0) + 1)
-    })
-    const top = [...genreCount.entries()].sort((a, b) => b[1] - a[1])
-    const topArtist = [...artistCount.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
-    const fav = [...tracks].sort((a, b) => b.popularity - a.popularity)[0]
-    if (!top.length || !fav) return null
-    return { genreA: top[0][0], topArtist, fav }
-  }, [tracks])
-
   return (
     <main className="app-frame">
       {/* App Header */}
@@ -1239,94 +1264,7 @@ useEffect(() => {
         </div>
       </header>
 
-      {/* Sync Strip */}
-      <div className="loading-strip">
-        <div className="sync-info">
-          {syncProgress ? (
-            <>
-              <strong>{syncProgress.percent}%</strong>
-              <div className="loading-track">
-                <div style={{ width: `${syncProgress.percent}%` }} />
-              </div>
-              <span>{syncProgress.phase || `${syncProgress.tracks.toLocaleString()} tracks synced`}</span>
-            </>
-          ) : (
-            <>
-              <span>
-                {tracks.length ? `${tracks.length.toLocaleString()} tracks · ${sourceLabel}` : 'Connect Spotify to organize your music'}
-                {!isDemo && lastSync && tracks.length > 0 && (
-                  <> · {t('syncedAt')} {new Date(lastSync.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</>
-                )}
-              </span>
-              {sourceKind === 'liked' && spotifyLiveCount !== null && spotifyLiveCount !== tracks.length && tracks.length > 0 && (
-                <span className="sync-badge-outdated">
-                  <RefreshCw size={11} /> Spotify has {spotifyLiveCount.toLocaleString()} songs ({spotifyLiveCount - tracks.length > 0 ? `+${spotifyLiveCount - tracks.length} new` : 'out of sync'})
-                </span>
-              )}
-            </>
-          )}
-        </div>
-
-        {!syncProgress && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {!isDemo && lastSync && tracks.length > 0 && token && (
-              <button
-                className="button button-light"
-                style={{ height: 34, padding: '0 12px', fontSize: 12 }}
-                onClick={() => setWhatsNewOpen(true)}
-                title={t('whatsNewTitle')}
-              >
-                <Sparkles size={13} /> {t('whatsNewTitle')}
-              </button>
-            )}
-            {!isDemo && (
-              <>
-                <button
-                  className="button button-light"
-                  style={{ height: 34, padding: '0 12px', fontSize: 12 }}
-                  onClick={downloadBackup}
-                  disabled={!tracks.length}
-                  title="Download the on-device library as JSON"
-                >
-                  <Download size={13} /> {t('backup')}
-                </button>
-                <button
-                  className="button button-light"
-                  style={{ height: 34, padding: '0 12px', fontSize: 12 }}
-                  onClick={() => restoreInputRef.current?.click()}
-                  title="Restore a library backup from JSON"
-                >
-                  <RefreshCw size={13} /> {t('restore')}
-                </button>
-              </>
-            )}
-            <input
-              ref={restoreInputRef}
-              type="file"
-              accept="application/json,.json"
-              hidden
-              onChange={(e) => {
-                restoreBackupFile(e.target.files?.[0])
-                e.target.value = ''
-              }}
-            />
-            {!isDemo && token && (
-              <button
-                className="button button-light"
-                style={{ height: 34, padding: '0 12px', fontSize: 12 }}
-                onClick={() => setHistoryOpen(true)}
-                title={t('syncHistory')}
-              >
-                <History size={13} /> {t('syncHistory')}
-              </button>
-            )}
-            <button className="sync-button" onClick={sync} disabled={!token}>
-              <RefreshCw size={13} /> {sourceKind === 'playlist' ? t('organizeThis') : sourceKind === 'all' ? t('organizeEverything') : spotifyLiveCount && spotifyLiveCount > tracks.length ? t('syncNew') : t('fullSync')}
-            </button>
-          </div>
-        )}
-      </div>
-
+      <div className="toolbar">
       {/* OYM Source picker: What do you want to organize? */}
       <div className="source-bar">
         <div className="source-group">
@@ -1385,56 +1323,99 @@ useEffect(() => {
         )}
       </div>
 
+      {/* Sync status + library actions */}
+      <div className="loading-strip">
+        <div className="sync-info">
+          {syncProgress ? (
+            <>
+              <strong>{syncProgress.percent}%</strong>
+              <div className="loading-track">
+                <div style={{ width: `${syncProgress.percent}%` }} />
+              </div>
+              <span>{syncProgress.phase || `${syncProgress.tracks.toLocaleString()} tracks synced`}</span>
+            </>
+          ) : (
+            <>
+              <span>
+                {tracks.length ? `${tracks.length.toLocaleString()} tracks · ${sourceLabel}` : 'Connect Spotify to organize your music'}
+                {!isDemo && lastSync && tracks.length > 0 && (
+                  <> · {t('syncedAt')} {new Date(lastSync.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</>
+                )}
+              </span>
+              {sourceKind === 'liked' && spotifyLiveCount !== null && spotifyLiveCount !== tracks.length && tracks.length > 0 && (
+                <span className="sync-badge-outdated">
+                  <RefreshCw size={11} /> Spotify has {spotifyLiveCount.toLocaleString()} songs ({spotifyLiveCount - tracks.length > 0 ? `+${spotifyLiveCount - tracks.length} new` : 'out of sync'})
+                </span>
+              )}
+            </>
+          )}
+        </div>
+
+        {!syncProgress && (
+          <div className="toolbar-actions">
+            <input
+              ref={restoreInputRef}
+              type="file"
+              accept="application/json,.json"
+              hidden
+              onChange={(e) => {
+                restoreBackupFile(e.target.files?.[0])
+                e.target.value = ''
+              }}
+            />
+            {!isDemo && (
+              <Menu label={t('library')}>
+                {lastSync && tracks.length > 0 && token && (
+                  <button onClick={() => setWhatsNewOpen(true)}>
+                    <Sparkles size={13} /> {t('whatsNewTitle')}
+                  </button>
+                )}
+                <button onClick={downloadBackup} disabled={!tracks.length}>
+                  <Download size={13} /> {t('backup')}
+                </button>
+                <button onClick={() => restoreInputRef.current?.click()}>
+                  <RefreshCw size={13} /> {t('restore')}
+                </button>
+                {token && (
+                  <button onClick={() => setHistoryOpen(true)}>
+                    <History size={13} /> {t('syncHistory')}
+                  </button>
+                )}
+              </Menu>
+            )}
+            <button className="sync-button" onClick={sync} disabled={!token}>
+              <RefreshCw size={13} /> {sourceKind === 'playlist' ? t('organizeThis') : sourceKind === 'all' ? t('organizeEverything') : spotifyLiveCount && spotifyLiveCount > tracks.length ? t('syncNew') : t('fullSync')}
+            </button>
+          </div>
+        )}
+      </div>
+
+      </div>
+
       {/* OYM intro + collection summary (playlistmachinery parity) */}
       {!tracks.length && !syncProgress && (
         <div className="oym-intro">
           <h2>Get your music collection in order</h2>
-          <p>Saved tracks or any playlist — binned by genre, mood, decade and more. Nothing is ever changed, only new playlists are saved.</p>
+          <p>Saved tracks or your playlists — binned by artist, year, date added, duration and more. Nothing is ever changed, only new playlists are saved.</p>
           <ol>
             <li><strong>Select</strong> what music you&apos;d like to organize above (Liked Songs or a specific playlist).</li>
             <li><strong>Click</strong> on Organize your music. If this is your first visit, you will be asked to login.</li>
-            <li><strong>Login</strong> with Spotify — Cartridge places all tracks into bins: Genres, Moods, Decades, Popularity and more.</li>
-            <li><strong>Pick</strong> a genre bin. View properties, plot tracks, preview songs.</li>
+            <li><strong>Login</strong> with Spotify — Cartridge places all tracks into bins: Artists, Years, Decades, Added, Duration and more.</li>
+            <li><strong>Pick</strong> a bin. View properties, plot tracks, preview songs.</li>
             <li><strong>Select</strong> tracks → they land in your <strong>Staging Playlist</strong>.</li>
             <li><strong>Save</strong> the staging playlist to Spotify. Nothing is ever modified — only new playlists are created.</li>
           </ol>
         </div>
       )}
-      {collectionSummary && (
-        <div className="oym-summary">
-          Looks like you really enjoy your <strong>{collectionSummary.genreA}</strong>
-          {collectionSummary.topArtist ? (<> and <strong>{collectionSummary.topArtist}</strong></>) : null}. It seems like one of your
-          favorite songs is <strong>{collectionSummary.fav.name} — {collectionSummary.fav.artist}</strong>.
-        </div>
-      )}
-
-      {/* Notice / Action / Success Link Banner */}
-      {notice && (
-        <div className="notice">
-          <span>{notice.message}</span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            {notice.action && (
-              <button
-                className="button button-accent"
-                style={{ padding: '4px 10px', fontSize: 11 }}
-                onClick={notice.action.onClick}
-              >
-                {notice.action.label}
-              </button>
-            )}
-            {notice.url && (
-              <a href={notice.url} target="_blank" rel="noreferrer">
-                Open in Spotify <ExternalLink size={12} style={{ display: 'inline', verticalAlign: 'middle' }} />
-              </a>
-            )}
-          </div>
-        </div>
-      )}
+      {notice && <Toast notice={notice} onClose={dismissNotice} />}
 
       {/* Organize Your Music Workspace */}
       <div className="organizer">
+        <button className="button button-light sidebar-toggle" onClick={() => setBinsOpen((v) => !v)} aria-expanded={binsOpen}>
+          <Layers size={14} /> {t('showBins')}{activeBinObject ? `: ${binName(activeBinObject)}` : ''}
+        </button>
         {/* Left Bins Sidebar */}
-        <aside className="sidebar">
+        <aside className={`sidebar ${binsOpen ? 'open' : ''}`}>
           {/* Category Selector (Genres, Moods, Styles, Decades, Added, Popularity, Duration) */}
           <div className="dimension-selector">
             <div className="sidebar-heading">
@@ -1458,7 +1439,7 @@ useEffect(() => {
                   { id: 'sources', label: 'Sources', count: allOYMBins.sources.length },
                   { id: 'custom', label: 'Custom', count: allOYMBins.custom.length },
                 ] as const
-              ).map((cat) => (
+              ).filter((cat) => !(genresMissing && cat.id === 'genres') && (cat.count > 0 || cat.id === 'custom' || cat.id === activeCategory)).map((cat) => (
                 <button
                   key={cat.id}
                   className={`dimension-btn ${activeCategory === cat.id ? 'active' : ''}`}
@@ -1467,7 +1448,8 @@ useEffect(() => {
                     setBinSearch('')
                   }}
                 >
-                  {cat.label} ({cat.count})
+                  <span>{cat.label}</span>
+                  <small>{cat.count}</small>
                 </button>
               ))}
             </div>
@@ -1476,8 +1458,11 @@ useEffect(() => {
           {/* Bins List */}
           <div className="bins-header">
             <span>
-              {activeCategory.toUpperCase()} ({currentCategoryBins.length} bins)
+              {activeCategory} ({currentCategoryBins.length})
             </span>
+            <button onClick={() => setBinSort((v) => (v === 'count' ? 'name' : 'count'))}>
+              {binSort === 'count' ? t('sortCount') : t('sortName')} ⇅
+            </button>
           </div>
 
           {activeCategory === 'custom' && (
@@ -1519,7 +1504,10 @@ useEffect(() => {
             {/* All Tracks Bin */}
             <button
               className={`bin ${activeBinId === 'all' ? 'active' : ''}`}
-              onClick={() => setActiveBinId('all')}
+              onClick={() => {
+                setActiveBinId('all')
+                setBinsOpen(false)
+              }}
             >
               <div className="bin-title">
                 <span className="bin-name">Your Saved Tracks</span>
@@ -1533,7 +1521,10 @@ useEffect(() => {
               <div
                 key={bin.id}
                 className={`bin ${activeBinId === bin.id ? 'active' : ''}`}
-                onClick={() => setActiveBinId(bin.id)}
+                onClick={() => {
+                  setActiveBinId(bin.id)
+                  setBinsOpen(false)
+                }}
               >
                 <div className="bin-title">
                   <span className="bin-name">{binName(bin)}</span>
@@ -1575,7 +1566,7 @@ useEffect(() => {
                       saveBinAsPlaylist(bin)
                     }}
                   >
-                    + Playlist
+                    ♫
                   </button>
                   <span className="bin-count">{bin.trackCount}</span>
                 </div>
@@ -1603,15 +1594,6 @@ useEffect(() => {
                 <Wand2 size={15} /> {t('autoWizard')}
               </button>
 
-              <button
-                className="wizard-trigger-btn"
-                onClick={() => setShareOpen(true)}
-                disabled={!tracks.length}
-                title="Share your taste as a card"
-              >
-                <Share2 size={15} /> {t('share')}
-              </button>
-
               {activeBinObject ? (
                 <button
                   className="button button-accent"
@@ -1630,44 +1612,27 @@ useEffect(() => {
                 </button>
               )}
 
-              <button
-                className="button button-light"
-                onClick={() => {
-                  const ids = new Set(filteredTracks.map((t) => t.id))
-                  setSelectedIds(ids)
-                }}
-              >
-                <Check size={14} /> {t('selectAll')} ({filteredTracks.length})
-              </button>
-
-              <button
-                className="button button-light"
-                onClick={exportFilteredCsv}
-                disabled={!filteredTracks.length}
-                title="Download the full filtered view as CSV"
-              >
-                <Download size={14} /> {t('exportCsv')} ({filteredTracks.length})
-              </button>
-
-              <button
-                className="button button-light"
-                onClick={() => {
-                  void copyText(filteredTracks.map((tr) => tr.uri).join('\n')).then((ok) =>
-                    setNotice({
-                      message: ok ? t('copiedUris') : t('restoreFailed'),
-                      type: ok ? 'success' : 'error',
-                    })
-                  )
-                }}
-                disabled={!filteredTracks.length}
-                title="Copy Spotify URIs of the full filtered view (paste into DJ tools, docs…)"
-              >
-                <Share2 size={14} /> {t('copyUris')} ({filteredTracks.length})
-              </button>
-
-              <button className="button button-accent" onClick={() => setTab('staging')}>
-                <Disc size={14} /> {t('staging')} ({stagedTracks.length})
-              </button>
+              <Menu label={t('more')}>
+                <button onClick={() => setSelectedIds(new Set(filteredTracks.map((t) => t.id)))}>
+                  <Check size={14} /> {t('selectAll')} ({filteredTracks.length})
+                </button>
+                <button onClick={exportFilteredCsv} disabled={!filteredTracks.length}>
+                  <Download size={14} /> {t('exportCsv')} ({filteredTracks.length})
+                </button>
+                <button
+                  disabled={!filteredTracks.length}
+                  onClick={() => {
+                    void copyText(filteredTracks.map((tr) => tr.uri).join('\n')).then((ok) =>
+                      setNotice({ message: ok ? t('copiedUris') : t('restoreFailed'), type: ok ? 'success' : 'error' })
+                    )
+                  }}
+                >
+                  <Share2 size={14} /> {t('copyUris')} ({filteredTracks.length})
+                </button>
+                <button onClick={() => setShareOpen(true)} disabled={!tracks.length}>
+                  <Share2 size={14} /> {t('share')}
+                </button>
+              </Menu>
             </div>
           </div>
 
@@ -1701,86 +1666,31 @@ useEffect(() => {
               {/* Multi-Dimensional Filter Bar */}
               <div className="filter-bar-advanced">
                 <div className="filter-row-top">
-                  <div className="filter-group">
-                    <label>{t('searchCollection')}</label>
-                    <input
-                      id="studio-search"
-                      placeholder={`${t('searchPlaceholder')} (${t('shortcutsHint')})`}
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                    />
-                  </div>
-
-                  <div className="filter-group">
-                    <label>{t('savedViews')}</label>
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <input
-                        placeholder={t('viewNamePh')}
-                        value={viewName}
-                        maxLength={60}
-                        onChange={(e) => setViewName(e.target.value)}
-                        style={{ maxWidth: 130 }}
-                      />
-                      <button
-                        className="button button-light"
-                        style={{ height: 35, padding: '0 12px', fontSize: 11 }}
-                        disabled={!viewName.trim()}
-                        onClick={saveCurrentView}
-                        title={t('saveCurrentView')}
-                      >
-                        +
-                      </button>
-                      {savedViews.length > 0 && (
-                        <select
-                          className="source-select"
-                          value=""
-                          onChange={(e) => {
-                            if (e.target.value) applySavedView(e.target.value)
-                            e.target.value = ''
-                          }}
-                          title={t('savedViews')}
-                        >
-                          <option value="">
-                            {savedViews.length} ✓
-                          </option>
-                          {savedViews.map((v) => (
-                            <option key={v.id} value={v.id}>
-                              {v.name}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                    </div>
-                    {savedViews.length > 0 && (
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
-                        {savedViews.map((v) => (
-                          <span key={v.id} className="preset-chip" style={{ cursor: 'pointer' }}>
-                            <span onClick={() => applySavedView(v.id)}>{v.name}</span>
-                            <button
-                              className="bin-action-btn"
-                              title={t('deleteView')}
-                              onClick={() => deleteSavedView(v.id)}
-                            >
-                              ×
-                            </button>
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                    {savedViews.length === 0 && <span className="plot-hint">{t('noSavedViews')}</span>}
-                  </div>
-
-                  <div className="filter-group">
-                    <label>{t('quickSliders')}</label>
-                    <button
-                      className="button button-light"
-                      style={{ height: 35, padding: '0 12px', fontSize: 11 }}
-                      onClick={() => setShowSliders(!showSliders)}
-                    >
-                      <Sliders size={13} /> {showSliders ? t('hideSliders') : t('showSliders')}
+                  <input
+                    id="studio-search"
+                    className="search-field"
+                    aria-label={t('searchCollection')}
+                    placeholder={`${t('searchPlaceholder')} (${t('shortcutsHint')})`}
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                  <button className="button button-light" onClick={() => setShowSliders(!showSliders)} aria-expanded={showSliders}>
+                    <Sliders size={13} /> {t('filtersBtn')}
+                    {activeFilterCount(advanced) > 0 ? ` (${activeFilterCount(advanced)})` : ''}
+                  </button>
+                  <Menu label={t('columns')}>
+                    {COLUMNS.filter(([name]) => name !== 'POP' || hasPopularity).map(([name]) => (
+                      <label key={name}>
+                        <input type="checkbox" checked={!hiddenColumns.includes(name)} onChange={() => toggleColumn(name)} /> {name}
+                      </label>
+                    ))}
+                  </Menu>
+                  <div className="saved-view-form">
+                    <input placeholder={t('viewNamePh')} value={viewName} maxLength={60} onChange={(e) => setViewName(e.target.value)} />
+                    <button className="button button-light" disabled={!viewName.trim()} onClick={saveCurrentView} title={t('saveCurrentView')}>
+                      +
                     </button>
                   </div>
-
                   {isFiltersApplied && (
                     <button className="filter-reset-btn" onClick={resetFilters}>
                       <X size={12} /> {t('resetFilters')}
@@ -1788,77 +1698,36 @@ useEffect(() => {
                   )}
                 </div>
 
-                {/* Range Sliders Drawer */}
-                {showSliders && (
-                  <div className="filter-sliders-grid">
-                    <div className="slider-group">
-                      <div className="slider-header">
-                        <span>BPM / TEMPO</span>
-                        <strong>
-                          {minBpm} - {maxBpm} BPM
-                        </strong>
-                      </div>
-                      <div className="dual-range">
-                        <input type="range" min="50" max="210" value={minBpm} onChange={(e) => setMinBpm(Math.min(Number(e.target.value), maxBpm))} aria-label="Min BPM" />
-                        <input type="range" min="50" max="210" value={maxBpm} onChange={(e) => setMaxBpm(Math.max(Number(e.target.value), minBpm))} aria-label="Max BPM" />
-                      </div>
-                    </div>
-
-                    <div className="slider-group">
-                      <div className="slider-header">
-                        <span>ENERGY</span>
-                        <strong>
-                          {minEnergy}% - {maxEnergy}%
-                        </strong>
-                      </div>
-                      <div className="dual-range">
-                        <input type="range" min="0" max="100" value={minEnergy} onChange={(e) => setMinEnergy(Math.min(Number(e.target.value), maxEnergy))} aria-label="Min energy" />
-                        <input type="range" min="0" max="100" value={maxEnergy} onChange={(e) => setMaxEnergy(Math.max(Number(e.target.value), minEnergy))} aria-label="Max energy" />
-                      </div>
-                    </div>
-
-                    <div className="slider-group">
-                      <div className="slider-header">
-                        <span>VALENCE / MOOD</span>
-                        <strong>
-                          {minValence}% - {maxValence}%
-                        </strong>
-                      </div>
-                      <div className="dual-range">
-                        <input type="range" min="0" max="100" value={minValence} onChange={(e) => setMinValence(Math.min(Number(e.target.value), maxValence))} aria-label="Min valence" />
-                        <input type="range" min="0" max="100" value={maxValence} onChange={(e) => setMaxValence(Math.max(Number(e.target.value), minValence))} aria-label="Max valence" />
-                      </div>
-                    </div>
-
-                    <div className="slider-group">
-                      <div className="slider-header">
-                        <span>DANCEABILITY</span>
-                        <strong>
-                          {minDance}% - {maxDance}%
-                        </strong>
-                      </div>
-                      <div className="dual-range">
-                        <input type="range" min="0" max="100" value={minDance} onChange={(e) => setMinDance(Math.min(Number(e.target.value), maxDance))} aria-label="Min danceability" />
-                        <input type="range" min="0" max="100" value={maxDance} onChange={(e) => setMaxDance(Math.max(Number(e.target.value), minDance))} aria-label="Max danceability" />
-                      </div>
-                    </div>
-
-                    <div className="slider-group">
-                      <div className="slider-header">
-                        <span>POPULARITY</span>
-                        <strong>
-                          {minPop} - {maxPop}
-                        </strong>
-                      </div>
-                      <div className="dual-range">
-                        <input type="range" min="0" max="100" value={minPop} onChange={(e) => setMinPop(Math.min(Number(e.target.value), maxPop))} aria-label="Min popularity" />
-                        <input type="range" min="0" max="100" value={maxPop} onChange={(e) => setMaxPop(Math.max(Number(e.target.value), minPop))} aria-label="Max popularity" />
-                      </div>
-                    </div>
+                {savedViews.length > 0 && (
+                  <div className="saved-views">
+                    {savedViews.map((v) => (
+                      <span key={v.id} className="saved-view">
+                        <button onClick={() => applySavedView(v.id)}>{v.name}</button>
+                        <button title={t('deleteView')} onClick={() => deleteSavedView(v.id)}>
+                          ×
+                        </button>
+                      </span>
+                    ))}
                   </div>
                 )}
-                {showSliders && <RangeFilters filters={advanced} onChange={setAdvanced} />}
+
+                {showSliders && (
+                  <div className="filter-drawer">
+                    <div className="filter-sliders-grid">
+                      <DualRange label="BPM" min={50} max={210} value={[minBpm, maxBpm]} onChange={(a, b) => { setMinBpm(a); setMaxBpm(b) }} />
+                      <DualRange label="Energy" unit="%" min={0} max={100} value={[minEnergy, maxEnergy]} onChange={(a, b) => { setMinEnergy(a); setMaxEnergy(b) }} />
+                      <DualRange label="Valence" unit="%" min={0} max={100} value={[minValence, maxValence]} onChange={(a, b) => { setMinValence(a); setMaxValence(b) }} />
+                      <DualRange label="Danceability" unit="%" min={0} max={100} value={[minDance, maxDance]} onChange={(a, b) => { setMinDance(a); setMaxDance(b) }} />
+                      {hasPopularity && (
+                        <DualRange label="Popularity" min={0} max={100} value={[minPop, maxPop]} onChange={(a, b) => { setMinPop(a); setMaxPop(b) }} />
+                      )}
+                    </div>
+                    <RangeFilters filters={advanced} onChange={setAdvanced} />
+                  </div>
+                )}
               </div>
+
+              {hasEstimates && <p className="estimate-note">≈ {t('estimateNote')}</p>}
 
               {/* Insights Bar */}
               <div className="insights">
@@ -1881,32 +1750,39 @@ useEffect(() => {
               </div>
 
               {/* Full Organize Your Music Data Table */}
-              <div className="table-wrap">
+              {!isMobile && (
+              <div className="table-wrap" ref={virtual.ref}>
+                <style>{hiddenColumnCss}</style>
                 <table>
                   <thead>
                     <tr>
                       <th style={{ width: 25 }}>#</th>
                       <th style={{ width: 25 }}>SEL</th>
                       <th style={{ width: 25 }}>▶</th>
-                      <th onClick={() => updateSort('name')}>TITLE</th>
-                      <th onClick={() => updateSort('artist')}>ARTIST</th>
+                      <th onClick={() => updateSort('name')} aria-sort={sortState('name')}>TITLE{sortMark('name')}</th>
+                      <th onClick={() => updateSort('artist')} aria-sort={sortState('artist')}>ARTIST{sortMark('artist')}</th>
                       <th>TOP GENRE</th>
-                      <th onClick={() => updateSort('year')}>YEAR</th>
-                      <th onClick={() => updateSort('addedAt')}>ADDED</th>
-                      <th onClick={() => updateSort('bpm')}>BPM</th>
-                      <th onClick={() => updateSort('energy')}>NRGY</th>
-                      <th onClick={() => updateSort('danceability')}>DNC</th>
-                      <th onClick={() => updateSort('valence')}>VAL</th>
-                      <th onClick={() => updateSort('acousticness')}>ACOU</th>
-                      <th onClick={() => updateSort('speechiness')}>SPCH</th>
-                      <th onClick={() => updateSort('loudness')}>LOUD</th>
-                      <th onClick={() => updateSort('liveness')}>LIVE</th>
-                      <th onClick={() => updateSort('popularity')}>POP</th>
-                      <th onClick={() => updateSort('duration')}>DUR</th>
+                      <th onClick={() => updateSort('year')} aria-sort={sortState('year')}>YEAR{sortMark('year')}</th>
+                      <th onClick={() => updateSort('addedAt')} aria-sort={sortState('addedAt')}>ADDED{sortMark('addedAt')}</th>
+                      <th onClick={() => updateSort('bpm')} aria-sort={sortState('bpm')}>BPM{sortMark('bpm')}</th>
+                      <th onClick={() => updateSort('energy')} aria-sort={sortState('energy')}>NRGY{sortMark('energy')}</th>
+                      <th onClick={() => updateSort('danceability')} aria-sort={sortState('danceability')}>DNC{sortMark('danceability')}</th>
+                      <th onClick={() => updateSort('valence')} aria-sort={sortState('valence')}>VAL{sortMark('valence')}</th>
+                      <th onClick={() => updateSort('acousticness')} aria-sort={sortState('acousticness')}>ACOU{sortMark('acousticness')}</th>
+                      <th onClick={() => updateSort('speechiness')} aria-sort={sortState('speechiness')}>SPCH{sortMark('speechiness')}</th>
+                      <th onClick={() => updateSort('loudness')} aria-sort={sortState('loudness')}>LOUD{sortMark('loudness')}</th>
+                      <th onClick={() => updateSort('liveness')} aria-sort={sortState('liveness')}>LIVE{sortMark('liveness')}</th>
+                      <th onClick={() => updateSort('popularity')} aria-sort={sortState('popularity')}>POP{sortMark('popularity')}</th>
+                      <th onClick={() => updateSort('duration')} aria-sort={sortState('duration')}>DUR{sortMark('duration')}</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredTracks.slice(0, MAX_TRACK_ROWS).map((track, index) => (
+                    {virtual.padTop > 0 && (
+                      <tr className="spacer" style={{ height: virtual.padTop }}><td colSpan={18} /></tr>
+                    )}
+                    {filteredTracks.slice(virtual.start, virtual.end).map((track, offset) => {
+                      const index = virtual.start + offset
+                      return (
                       <tr className={selectedIds.has(track.id) ? 'row-selected' : ''} key={track.id}>
                         <td style={{ color: 'var(--text-muted)', fontSize: 10 }}>{index + 1}</td>
                         <td>
@@ -1942,8 +1818,8 @@ useEffect(() => {
                             <span className="title-text">{track.name}</span>
                           </span>
                         </td>
-                        <td>{track.artist}</td>
-                        <td>{track.artistGenres[0] || '—'}</td>
+                        <td className="artist-cell" title={track.artist}>{track.artist}</td>
+                        <td className="genre-cell">{track.artistGenres[0] ? genreLabel(track.artistGenres[0], lang) : '—'}</td>
                         <td>{track.year || '—'}</td>
                         <td>{new Date(track.addedAt).toLocaleDateString()}</td>
                         <td>{track.audioFeatures ? Math.round(track.audioFeatures.tempo) : '—'}</td>
@@ -1957,7 +1833,11 @@ useEffect(() => {
                         <td>{track.popularity >= 0 ? track.popularity : '—'}</td>
                         <td>{`${Math.floor(track.durationMs / 60000)}:${String(Math.floor(track.durationMs / 1000) % 60).padStart(2, '0')}`}</td>
                       </tr>
-                    ))}
+                      )
+                    })}
+                    {virtual.padBottom > 0 && (
+                      <tr className="spacer" style={{ height: virtual.padBottom }}><td colSpan={18} /></tr>
+                    )}
                   </tbody>
                 </table>
 
@@ -1968,16 +1848,13 @@ useEffect(() => {
                     <span>Try clearing search filters or changing the active bin.</span>
                   </div>
                 )}
-                {filteredTracks.length > MAX_TRACK_ROWS && (
-                  <div className="truncated-notice">
-                    Showing the first {MAX_TRACK_ROWS.toLocaleString()} matching tracks.
-                  </div>
-                )}
               </div>
+              )}
 
               {/* Mobile card list (replaces the wide table on small screens) */}
+              {isMobile && (
               <div className="track-cards">
-                {filteredTracks.slice(0, MAX_MOBILE_ROWS).map((track, index) => (
+                {filteredTracks.slice(0, mobileLimit).map((track, index) => (
                   <div
                     className={`track-card ${selectedIds.has(track.id) ? 'selected' : ''}`}
                     key={track.id}
@@ -2033,12 +1910,13 @@ useEffect(() => {
                     <span>Try clearing search filters or changing the active bin.</span>
                   </div>
                 )}
-                {filteredTracks.length > MAX_MOBILE_ROWS && (
-                  <div className="truncated-notice">
-                    Showing the first {MAX_MOBILE_ROWS.toLocaleString()} matching tracks on mobile.
-                  </div>
+                {filteredTracks.length > mobileLimit && (
+                  <button className="button button-light load-more" onClick={() => setMobileLimit((n) => n + MOBILE_PAGE)}>
+                    {t('loadMore')} ({(filteredTracks.length - mobileLimit).toLocaleString()})
+                  </button>
                 )}
               </div>
+              )}
             </>
           )}
 
@@ -2172,7 +2050,7 @@ useEffect(() => {
               <div className="modal-field">
                 <label>{t('quickStart')}</label>
                 <div className="preset-grid">
-                  {PLAYLIST_PRESETS.map((preset) => {
+                  {PLAYLIST_PRESETS.filter((preset) => tracks.some(preset.filter)).map((preset) => {
                     const count = tracks.filter(preset.filter).length
                     return (
                       <button

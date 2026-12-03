@@ -11,8 +11,8 @@ const dict = {
   openStudio: { en: 'Open the studio', tr: "Stüdyoyu Aç" },
   tryDemo: { en: 'Try the demo', tr: 'Demoyu dene' },
   demoNotice: {
-    en: 'Demo collection with fictional artists — connect Spotify to organize your own library. Nothing is ever changed.',
-    tr: 'Kurgusal sanatçılardan oluşan demo koleksiyon — kendi arşivini düzenlemek için Spotify’ı bağla. Hiçbir şey değiştirilmez.',
+    en: 'Demo collection with fictional artists — it includes genres, which Spotify may not provide for your library. Nothing is ever changed.',
+    tr: 'Kurgusal sanatçılardan oluşan demo koleksiyon — tür verisi içerir; Spotify bunu senin arşivin için sağlamayabilir. Hiçbir şey değiştirilmez.',
   },
   demoCollection: { en: 'Demo collection', tr: 'Demo koleksiyon' },
   authFailed: {
@@ -26,13 +26,13 @@ const dict = {
   exploreBins: { en: 'Explore bins', tr: 'Kutuluları keşfet' },
   heroNote: { en: 'Free · No edits to your library · 1-minute first sync', tr: 'Ücretsiz · Arşivine dokunulmaz · 1 dakikalık ilk eşitleme' },
   statCats: { en: 'organize categories', tr: 'düzenleme kategorisi' },
-  statCov: { en: 'tracks binned', tr: 'şarkı kutulanır' },
+  statCov: { en: 'of your tracks sorted', tr: 'şarkıların sıralanır' },
   statExp: { en: 'click Spotify export', tr: 'tek tıkla Spotify kaydı' },
   bgMotion: { en: 'Background motion', tr: 'Arka plan hareketi' },
   on: { en: 'on', tr: 'açık' },
   off: { en: 'off', tr: 'kapalı' },
-  genresBins: { en: '128 bins', tr: '128 kutu' },
-  previewFoot: { en: '…and moods, decades, popularity, duration, sources', tr: '…ve modlar, on yıllar, popülerlik, süre, kaynaklar' },
+  genresBins: { en: 'example', tr: 'örnek' },
+  previewFoot: { en: '…and artists, tempo, duration, styles, sources', tr: '…ve sanatçılar, tempo, süre, tarzlar, kaynaklar' },
   // Landing sections
   usageGuide: { en: 'Usage guide', tr: 'Kullanım kılavuzu' },
   stepsTitle: { en: 'Five steps to a finished playlist', tr: 'Bitmiş bir listeye beş adım' },
@@ -175,15 +175,9 @@ const dict = {
     tr: "Spotify ile giriş yap. Cartridge arşivini sadece okur — asla düzenlemez veya silmez.",
   },
   step2t: { en: 'Organize', tr: 'Düzenle' },
-  step2d: {
-    en: 'Pick Liked Songs or any playlist. Everything is sorted into genre, mood, decade and popularity bins automatically.',
-    tr: 'Beğenilenleri veya bir listeyi seç. Her şey tür, mod, on yıl ve popülerlik kutularına otomatik ayrılır.',
-  },
+  step2d: { en: 'Pick Liked Songs or one of your playlists. Everything is sorted into artist, year, decade, date-added and duration bins automatically.', tr: 'Beğenilenleri veya kendi listelerinden birini seç. Her şey sanatçı, yıl, on yıl, eklenme tarihi ve süre kutularına otomatik ayrılır.' },
   step3t: { en: 'Pick a bin', tr: 'Bir kutu seç' },
-  step3d: {
-    en: 'Open a genre like anadolu rock, inspect BPM, energy and mood, plot the tracks on the audio matrix.',
-    tr: 'Anadolu rock gibi bir türü aç, BPM, enerji ve modu incele, şarkıları ses matrisinde çizdir.',
-  },
+  step3d: { en: 'Open a decade or an artist, combine it with other bins, and narrow it down with filters.', tr: 'Bir on yılı ya da sanatçıyı aç, başka kutularla birleştir, filtrelerle daralt.' },
   step4t: { en: 'Stage', tr: 'Hazırla' },
   step4d: {
     en: 'Tick songs into your staging playlist. Reorder with BPM or energy ramps.',
@@ -195,26 +189,14 @@ const dict = {
     tr: "Tek tıkla liste Spotify hesabında oluşur. Sadece yeni listeler, sadece sen istediğinde.",
   },
   // Landing features
-  feat1t: { en: 'Automatic genre bins', tr: 'Otomatik tür kutuları' },
-  feat1d: {
-    en: 'Your whole collection split by genre, mood, style, decade, recency, popularity and length. Unclassified tracks sink to the bottom.',
-    tr: 'Tüm koleksiyonun türe, moda, tarza, on yıla, yeniliğe, popülerliğe ve süreye göre ayrılır. Sınıflanamayanlar en alta iner.',
-  },
+  feat1t: { en: 'Automatic bins', tr: 'Otomatik kutular' },
+  feat1d: { en: 'Your collection split by artist, release year, decade, date added, length and style. Genre bins appear when Spotify provides genre data.', tr: 'Koleksiyonun sanatçıya, çıkış yılına, on yıla, eklenme tarihine, süreye ve tarza göre ayrılır. Spotify tür verisi sağlarsa tür kutuları da görünür.' },
   feat2t: { en: 'Audio matrix plots', tr: 'Ses matrisi grafikleri' },
-  feat2d: {
-    en: 'X, Y and bubble-size axes across energy, danceability, valence, BPM, loudness and more. Click a dot to stage it.',
-    tr: 'Enerji, dans edilebilirlik, mod, BPM, gürlük ve dahasında X, Y ve balon eksenleri. Noktaya tıkla, hazırlığa ekle.',
-  },
+  feat2d: { en: 'Plot energy, danceability, mood, BPM, loudness and more. When Spotify withholds audio data these values are estimates. Click a dot to stage it.', tr: 'Enerji, dans edilebilirlik, mod, BPM, gürlük ve dahasını çizdir. Spotify ses verisi vermediğinde bu değerler tahmindir. Noktaya tıkla, hazırlığa ekle.' },
   feat3t: { en: 'One-click presets', tr: 'Tek tıklık hazır listeler' },
-  feat3d: {
-    en: 'Workout, late-night chill, peak dance floor, hidden gems — eight starters that export instantly.',
-    tr: 'Antrenman, gece chill, dans pisti, gizli cevherler — anında dışa aktarılan sekiz başlangıç.',
-  },
+  feat3d: { en: 'Workout, late-night chill, peak dance floor and more — starters that export in one click, based on the audio values available.', tr: 'Antrenman, gece chill, dans pisti ve dahası — mevcut ses değerlerine göre tek tıkla kaydedilen başlangıçlar.' },
   feat4t: { en: 'Two sources', tr: 'İki kaynak' },
-  feat4d: {
-    en: 'Organize Liked Songs or paste any playlist link, URI or ID. Pick from your own playlists too.',
-    tr: 'Beğenilenleri düzenle veya liste bağlantısı, URI ya da ID yapıştır. Kendi listelerinden de seç.',
-  },
+  feat4d: { en: 'Organize Liked Songs, or a playlist you own or collaborate on by link, URI or ID.', tr: 'Beğenilenleri ya da sahibi veya ortağı olduğun bir listeyi bağlantı, URI veya ID ile düzenle.' },
   feat5t: { en: 'Staging that respects order', tr: 'Sıraya saygılı hazırlık' },
   feat5d: {
     en: 'Build the flow with BPM and energy ramps, then save once. Nothing is touched until you press save.',
@@ -232,15 +214,9 @@ const dict = {
     tr: 'Hayır. Arşivini sadece okur ve yalnızca sen kaydet deyince yepyeni listeler oluşturur. Beğenilenlerin ve listelerin asla değiştirilmez.',
   },
   faq2q: { en: 'Why are some audio values estimated?', tr: 'Bazı ses değerleri neden tahmini?' },
-  faq2a: {
-    en: 'Spotify closed the audio-features endpoint for newer apps. Where real data is missing, Cartridge fills it deterministically from genre profiles, so every bin still works. Genre labels always come from Spotify artist data.',
-    tr: 'Spotify ses-verisi uç noktasını yeni uygulamalara kapattı. Gerçek veri yoksa Cartridge tür profillerinden deterministik doldurur, kutular çalışmaya devam eder. Tür etiketleri hep Spotify sanatçı verisinden gelir.',
-  },
+  faq2a: { en: 'Spotify does not give newer apps its audio data. BPM, energy, mood and similar values are estimates, not measurements. Without genre data they are especially rough. Artist, year, date added and duration are real Spotify data.', tr: 'Spotify yeni uygulamalara ses verisini vermiyor. BPM, enerji, mod ve benzeri değerler ölçüm değil tahmindir; tür verisi yoksa özellikle kabadır. Sanatçı, yıl, eklenme tarihi ve süre gerçek Spotify verisidir.' },
   faq3q: { en: 'What can I organize?', tr: 'Neleri düzenleyebilirim?' },
-  faq3a: {
-    en: 'Your Liked Songs, or any specific playlist via link, URI or ID — including playlists you follow, as long as you can open them in Spotify.',
-    tr: 'Beğenilen Şarkıların veya bağlantı, URI ya da ID ile herhangi bir liste — Spotify’da açabildiğin takip listeleri dahil.',
-  },
+  faq3a: { en: 'Your Liked Songs, or any playlist you own or collaborate on. Spotify does not let this app read other people’s playlists.', tr: 'Beğenilen Şarkıların ya da sahibi veya ortağı olduğun listeler. Spotify bu uygulamanın başkalarının listelerini okumasına izin vermiyor.' },
   faq4q: { en: 'Is it free?', tr: 'Ücretsiz mi?' },
   faq4a: {
     en: 'Yes. You just need a Spotify account (Free is fine) and about a minute for the first sync.',
@@ -303,6 +279,19 @@ const dict = {
   noSavedViews: { en: 'No saved views yet', tr: 'Henüz kayıtlı görünüm yok' },
   // Shortcuts
   shortcutsHint: { en: 'Press / to search', tr: 'Aramak için / tuşuna bas' },
+  // Studio layout
+  library: { en: 'Library', tr: 'Kütüphane' },
+  more: { en: 'More', tr: 'Diğer' },
+  columns: { en: 'Columns', tr: 'Sütunlar' },
+  filtersBtn: { en: 'Filters', tr: 'Filtreler' },
+  showBins: { en: 'Categories & bins', tr: 'Kategoriler ve kutular' },
+  sortCount: { en: 'By size', tr: 'Boyuta göre' },
+  sortName: { en: 'A–Z', tr: 'A–Z' },
+  loadMore: { en: 'Show more', tr: 'Daha fazla göster' },
+  estimateNote: { en: 'BPM, energy, mood and other audio values are estimates, not measurements.', tr: 'BPM, enerji, mod ve diğer ses değerleri ölçüm değil, tahmindir.' },
+  statsFamilies: { en: 'Genre families', tr: 'Tür aileleri' },
+  statsTempo: { en: 'Tempo distribution (BPM)', tr: 'Tempo dağılımı (BPM)' },
+  statsYears: { en: 'Release years', tr: 'Çıkış yılları' },
   // Advanced filters
   matchAny: { en: 'Match any bin', tr: 'Herhangi biri' },
   matchAll: { en: 'Match all bins', tr: 'Hepsi birden' },

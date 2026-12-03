@@ -106,6 +106,7 @@ export function buildDemoTracks(): Track[] {
       popularity,
       explicit,
       durationMs,
+      audioEstimated: true,
       audioFeatures: estimateAudioFeatures(
         { id, name, duration_ms: durationMs, popularity, release_date: releaseDate },
         genres

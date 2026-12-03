@@ -10,7 +10,7 @@
 
 <p align="center">
   <strong>Get your music collection in order.</strong><br />
-  Sync your Spotify library, browse it in genre, mood and decade bins, and turn any selection into a new playlist in one click.
+  Sync your Spotify library, browse it by artist, decade, date added and more, and turn any selection into a new playlist in one click.
 </p>
 
 <p align="center">
@@ -35,8 +35,9 @@
 ## What it does
 
 - Sync Liked Songs, a single playlist, or your full library (liked songs plus every owned and followed playlist, de-duplicated).
-- Browse automatic bins: genres, genre families, artists, release years, tempo, moods, styles, decades, date added, popularity, duration, source, plus custom bins with your own rules.
+- Browse automatic bins: artists, release years, decades, date added, duration, styles, tempo and moods (the last two from estimated audio values). Genres, genre families, popularity and custom genre rules work only when Spotify returns that data.
 - Combine bins from any category: include (match any or all) and exclude.
+- Virtualized track table with column picker, library statistics and a responsive layout.
 - Range filters for BPM, energy, valence, danceability, popularity, acousticness, instrumentalness, speechiness, liveness, loudness, year, duration and recency, plus an explicit switch.
 - Filter and plot audio attributes. Drag a box on the plot to stage many tracks at once.
 - Stage tracks, optimize DJ flow (BPM ramp, energy curve), compare two bins side by side, hunt duplicate releases.
@@ -80,6 +81,7 @@ Apps in Spotify's Development Mode are restricted (see the [February 2026 migrat
 
 - The app owner needs Spotify Premium, and only a handful of allowlisted users can log in.
 - Only playlists you own or collaborate on can be read. Others are skipped during a full sync.
+- Spotify may return no artist genres at all. Genre bins are then hidden and audio estimates use a generic profile.
 - Artist genres may cost one request per artist. They are cached for 30 days; if a sync hits the rate limit, sync again later to continue.
 - Popularity is not returned, so it shows as unknown.
 - `/audio-features` is closed to newer apps. Missing BPM, energy, mood and other audio values are **estimates** generated from genre profiles (`src/lib/oym/audioIntelligence.ts`), not measurements.

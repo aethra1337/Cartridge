@@ -2091,6 +2091,8 @@
     margin-left: 14px;
     margin-right: 14px;
   }
+}
+
 .preset-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -2148,7 +2150,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.modal-grid-2 {
+@media (max-width: 640px) {
+  .modal-grid-2 {
     grid-template-columns: 1fr;
   }
   .oym-intro ol {

@@ -131,6 +131,7 @@ async function enrichRawItems(
       explicit: track.explicit,
       durationMs: track.duration_ms,
       audioFeatures,
+      audioEstimated: !featureMap.has(track.id),
     }
   })
 }

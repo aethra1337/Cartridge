@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useT } from '../../lib/i18n'
 import type { OYMBin, OYMCategory } from '../../lib/oym/bins'
+import { binKey } from '../../lib/oym/filters'
 import type { Track } from '../../lib/types'
 
 function avg(tracks: Track[], pick: (t: Track) => number): number | null {
@@ -25,8 +26,8 @@ export default function CompareView({
   const [binAId, setBinAId] = useState<string>('')
   const [binBId, setBinBId] = useState<string>('')
 
-  const binA = allBins.find((b) => b.id === (binAId || allBins[0]?.id)) ?? null
-  const binB = allBins.find((b) => b.id === (binBId || allBins[1]?.id)) ?? null
+  const binA = allBins.find((b) => binKey(b) === binAId) ?? allBins[0] ?? null
+  const binB = allBins.find((b) => binKey(b) === binBId) ?? allBins[1] ?? null
 
   const stats = useMemo(() => {
     if (!binA || !binB) return null
@@ -59,9 +60,8 @@ export default function CompareView({
     <label className="compare-pick">
       {label}
       <select value={value} onChange={(e) => set(e.target.value)}>
-        {!value && <option value="">{t('pickBin')}</option>}
         {allBins.map((b) => (
-          <option key={b.id} value={b.id}>
+          <option key={binKey(b)} value={binKey(b)}>
             {b.categoryLabel}: {b.label} ({b.trackCount})
           </option>
         ))}
@@ -72,9 +72,9 @@ export default function CompareView({
   return (
     <section className="compare">
       <div className="compare-picks">
-        {picker(binAId, setBinAId, 'BIN A')}
+        {picker(binA ? binKey(binA) : '', setBinAId, 'BIN A')}
         <span className="compare-vs">vs</span>
-        {picker(binBId, setBinBId, 'BIN B')}
+        {picker(binB ? binKey(binB) : '', setBinBId, 'BIN B')}
       </div>
 
       {stats && binA && binB && (
