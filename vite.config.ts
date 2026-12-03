@@ -1,13 +1,11 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
-import basicSsl from '@vitejs/plugin-basic-ssl'
 
 // https://vite.dev/config/
 export default defineConfig({
-  // Self-signed HTTPS for local dev: Spotify only accepts secure redirect
-  // URIs, so the dev server runs as https://localhost:5173 (browser shows a
-  // one-time cert warning — click through it). Production builds are unaffected.
-  plugins: [react(), basicSsl()],
+  // Spotify rejects `localhost` redirect URIs; local dev runs on the loopback
+  // IP over plain HTTP: http://127.0.0.1:5173
+  plugins: [react()],
   server: {
     host: '0.0.0.0',
     port: 5173,

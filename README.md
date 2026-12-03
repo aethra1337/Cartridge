@@ -50,7 +50,7 @@ You need Node 22.12 or newer and a Spotify Client ID. No client secret is requir
 
 1. Go to the [Spotify Dashboard](https://developer.spotify.com/dashboard) and create an app.
 2. Open Settings, add this Redirect URI, then press Save:
-   `https://localhost:5173/callback`
+   `http://127.0.0.1:5173/callback`
 3. Copy the Client ID.
 4. Copy the env file and fill it in:
 
@@ -62,7 +62,7 @@ Set in `.env`:
 
 ```sh
 VITE_SPOTIFY_CLIENT_ID=your_client_id_here
-VITE_SPOTIFY_REDIRECT_URI=https://localhost:5173/callback
+VITE_SPOTIFY_REDIRECT_URI=http://127.0.0.1:5173/callback
 ```
 
 5. Install and run:
@@ -72,7 +72,7 @@ npm install
 npm run dev
 ```
 
-6. Open `https://localhost:5173`. Your browser shows a one-time self-signed certificate warning, accept it to continue. Always use the `localhost` address, `127.0.0.1` is a different origin and breaks login.
+6. Open `http://127.0.0.1:5173`. Spotify no longer accepts `localhost` redirect URIs, so use the IP address.
 
 ## Spotify limitations
 

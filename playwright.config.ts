@@ -3,12 +3,10 @@ import { defineConfig } from '@playwright/test'
 export default defineConfig({
   testDir: 'e2e',
   timeout: 30_000,
-  // Dev server runs self-signed HTTPS (Spotify requirement) — ignore it in tests.
-  use: { baseURL: 'https://localhost:5173', ignoreHTTPSErrors: true },
+  use: { baseURL: 'http://127.0.0.1:5173' },
   webServer: {
     command: 'npx vite --port 5173 --strictPort',
-    url: 'https://localhost:5173',
-    ignoreHTTPSErrors: true,
+    url: 'http://127.0.0.1:5173',
     reuseExistingServer: true,
   },
 })
