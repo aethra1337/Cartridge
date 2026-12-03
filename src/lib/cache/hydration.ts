@@ -20,6 +20,40 @@ export type SyncProgress = {
 
 type ValidItem = { added_at: string; track: NonNullable<SavedTrack['track']> }
 
+const GENRE_TTL_MS = 30 * 24 * 60 * 60 * 1000
+
+/** Cached genres first, then fetch what is missing, persisting as results land. */
+async function loadArtistGenres(
+  artistIds: string[],
+  trackCount: number,
+  onProgress?: (progress: SyncProgress) => void,
+  onWarning?: (message: string) => void
+): Promise<Map<string, { genres: string[] }>> {
+  const map = new Map<string, { genres: string[] }>()
+  for (const row of await database.artists.bulkGet(artistIds)) {
+    if (row && Date.now() - row.fetchedAt < GENRE_TTL_MS) map.set(row.id, row)
+  }
+  const missing = artistIds.filter((id) => !map.has(id))
+  if (missing.length) {
+    const fetched = await getArtists(missing, async (found, done) => {
+      await database.artists.bulkPut(found.map((a) => ({ id: a.id, genres: a.genres, fetchedAt: Date.now() })))
+      onProgress?.({
+        percent: 50 + Math.round((done / missing.length) * 20),
+        tracks: trackCount,
+        phase: `Fetching artist genres (${done}/${missing.length})...`,
+      })
+    })
+    for (const artist of fetched) map.set(artist.id, artist)
+  }
+  const unfetched = artistIds.filter((id) => !map.has(id)).length
+  if (unfetched > 0) {
+    onWarning?.(`Genres for ${unfetched.toLocaleString()} artists could not be fetched. Sync again later to continue.`)
+  } else if (artistIds.length && ![...map.values()].some((a) => a.genres.length)) {
+    onWarning?.('Spotify returned no genres for any of your artists.')
+  }
+  return map
+}
+
 async function enrichRawItems(
   validSaved: ValidItem[],
   onProgress?: (progress: SyncProgress) => void,
@@ -28,15 +62,7 @@ async function enrichRawItems(
   onProgress?.({ percent: 50, tracks: validSaved.length, phase: 'Analyzing artist genres...' })
 
   const artistIds = [...new Set(validSaved.flatMap(({ track }) => track.artists.map(({ id }) => id).filter(Boolean)))]
-  let artistMap = new Map<string, { genres: string[] }>()
-
-  try {
-    const artists = await getArtists(artistIds)
-    artistMap = new Map(artists.map((artist) => [artist.id, artist]))
-  } catch (error) {
-    if (!(error instanceof SpotifyApiError) || error.status !== 403) throw error
-    onWarning?.('Spotify genres restricted; intelligent audio classifier active.')
-  }
+  const artistMap = await loadArtistGenres(artistIds, validSaved.length, onProgress, onWarning)
 
   onProgress?.({ percent: 70, tracks: validSaved.length, phase: 'Analyzing audio features & mood profile...' })
 
@@ -69,7 +95,7 @@ async function enrichRawItems(
     // Spotify restricts /v1/audio-features on newer apps; we will backfill with Audio Intelligence engine below
   }
 
-  onProgress?.({ percent: 90, tracks: validSaved.length, phase: 'Indexing your library with 100% audio coverage...' })
+  onProgress?.({ percent: 90, tracks: validSaved.length, phase: 'Indexing your library...' })
 
   return validSaved.map(({ added_at: addedAt, track }) => {
     const year = track.album.release_date ? Number.parseInt(track.album.release_date.slice(0, 4), 10) : null
@@ -82,7 +108,7 @@ async function enrichRawItems(
           id: track.id,
           name: track.name,
           duration_ms: track.duration_ms,
-          popularity: track.popularity,
+          popularity: track.popularity ?? -1,
           release_date: track.album.release_date,
         },
         artistGenres
@@ -101,7 +127,7 @@ async function enrichRawItems(
       decade: year && !Number.isNaN(year) ? `${Math.floor(year / 10) * 10}s` : null,
       previewUrl: track.preview_url,
       addedAt,
-      popularity: track.popularity,
+      popularity: track.popularity ?? -1,
       explicit: track.explicit,
       durationMs: track.duration_ms,
       audioFeatures,
@@ -389,8 +415,11 @@ export async function syncAllTracks(
   const seen = new Set(validLiked.map((item) => item.track.id))
   const combined: ValidItem[] = [...validLiked]
   let done = 0
+  let skipped = 0
   for (const list of lists) {
-    const items = await fetchAllRawItems(
+    let items: ValidItem[] = []
+    try {
+      items = await fetchAllRawItems(
       'playlist',
       list.id,
       list.name,
@@ -398,6 +427,11 @@ export async function syncAllTracks(
       undefined,
       `Fetching "${list.name}"`
     )
+    } catch (error) {
+      // Spotify only exposes playlists you own or collaborate on.
+      if (!(error instanceof SpotifyApiError) || (error.status !== 403 && error.status !== 404)) throw error
+      skipped += 1
+    }
     for (const item of items) {
       if (!seen.has(item.track.id)) {
         seen.add(item.track.id)
@@ -412,7 +446,10 @@ export async function syncAllTracks(
     })
   }
 
-  const tracks = await enrichRawItems(combined, onProgress, onWarning)
+  // The UI shows a single warning, so collect and merge them.
+  const warnings = skipped ? [`${skipped} playlists skipped: Spotify only shares playlists you own or collaborate on.`] : []
+  const tracks = await enrichRawItems(combined, onProgress, (message) => warnings.push(message))
+  if (warnings.length) onWarning?.(warnings.join(' '))
 
   await replaceAllTracks(tracks)
   await clearSyncSession(checkpointSessionKey('liked', null))
@@ -428,5 +465,5 @@ export async function syncAllTracks(
   })
 
   onProgress?.({ percent: 100, tracks: tracks.length, phase: 'Ready!' })
-  return { tracks, playlistCount: lists.length }
+  return { tracks, playlistCount: lists.length - skipped }
 }

@@ -1,3 +1,5 @@
+import { sanitizeFilters, type AdvancedFilters } from '../oym/filters'
+
 /**
  * Refresh-proof studio: staging selection, sort order and view filters are
  * persisted to localStorage (debounced by the caller) and restored on load.
@@ -36,6 +38,7 @@ export interface StudioPersistedState {
   activeCategory: string
   activeBinId: string
   sorts: SortState[]
+  advanced?: AdvancedFilters
 }
 
 export const MAX_PERSISTED_IDS = 20000
@@ -96,6 +99,7 @@ function sanitize(raw: unknown): Partial<StudioPersistedState> | null {
     )
     if (sorts.length) out.sorts = sorts.slice(0, 5)
   }
+  if (v.advanced) out.advanced = sanitizeFilters(v.advanced)
   return out
 }
 

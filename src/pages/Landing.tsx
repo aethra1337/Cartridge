@@ -1,7 +1,7 @@
 import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Headphones } from 'lucide-react'
-import { getAccessToken, loginWithSpotify } from '../lib/spotify/auth'
+import { hasSession, loginWithSpotify } from '../lib/spotify/auth'
 import { LangToggle, useLang, useT } from '../lib/i18n'
 import SpotlightCard from '../components/SpotlightCard/SpotlightCard'
 
@@ -41,7 +41,7 @@ const MOCK_BIN_DATA = [
 export default function Landing() {
   const t = useT()
   const { lang } = useLang()
-  const connected = Boolean(getAccessToken())
+  const connected = hasSession()
   const STEPS = [
     { n: '1', title: t('step1t'), text: t('step1d') },
     { n: '2', title: t('step2t'), text: t('step2d') },
@@ -218,7 +218,7 @@ export default function Landing() {
             </Suspense>
           </p>
           <div className="stat-strip">
-            <div className="stat glow-box"><Suspense fallback={<strong>8</strong>}><strong><CountUp to={8} /></strong></Suspense><span>{t('statCats')}</span></div>
+            <div className="stat glow-box"><Suspense fallback={<strong>13</strong>}><strong><CountUp to={13} /></strong></Suspense><span>{t('statCats')}</span></div>
             <div className="stat glow-box"><Suspense fallback={<strong>100</strong>}><strong><CountUp to={100} suffix="%" /></strong></Suspense><span>{t('statCov')}</span></div>
             <div className="stat glow-box"><Suspense fallback={<strong>1</strong>}><strong><CountUp to={1} /></strong></Suspense><span>{t('statExp')}</span></div>
           </div>

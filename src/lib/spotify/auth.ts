@@ -80,6 +80,12 @@ export function getAccessToken() {
   return tokens && tokens.expiresAt > Date.now() + 30000 ? tokens.accessToken : null
 }
 
+/** True when a session can be used now or revived with its refresh token. */
+export function hasSession() {
+  const tokens = readTokens()
+  return Boolean(tokens && (tokens.refreshToken || getAccessToken()))
+}
+
 // In-flight singleton: concurrent API calls share one refresh request so a
 // burst of 401s/refresh flows can't invalidate the session with duplicates.
 let refreshPromise: Promise<string> | null = null
@@ -106,7 +112,8 @@ export async function getValidAccessToken() {
         if (!response.ok) {
           // Refresh token is dead (revoked/rotated): drop the session so the
           // app falls back to the "connect" state instead of retrying forever.
-          purgeTokens()
+          // Only a rejected grant kills the session; outages (5xx, 429) keep it.
+          if (response.status === 400 || response.status === 401) purgeTokens()
           throw new Error('Spotify session expired. Please reconnect.')
         }
 

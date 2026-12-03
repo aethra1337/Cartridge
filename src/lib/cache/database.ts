@@ -33,11 +33,18 @@ export interface SyncHistoryRecord {
   durationMs: number
 }
 
+export interface ArtistRow {
+  id: string
+  genres: string[]
+  fetchedAt: number
+}
+
 class MusicDatabase extends Dexie {
   tracks!: Table<Track, string>
   syncPages!: Table<SyncPageRow, number>
   syncSessions!: Table<SyncSessionRow, string>
   history!: Table<SyncHistoryRecord, number>
+  artists!: Table<ArtistRow, string>
   constructor() {
     super('music-organizer')
     this.version(1).stores({ tracks: 'id, addedAt, artist, name' })
@@ -48,6 +55,13 @@ class MusicDatabase extends Dexie {
       syncSessions: 'session',
       history: '++id, at',
     })
+    // v3 caches artist genres, which can cost one request per artist.
+    this.version(3).stores({ artists: 'id' })
   }
 }
 export const database = new MusicDatabase()
+
+/** Remove every on-device copy of the user's library. */
+export async function clearLibrary(): Promise<void> {
+  await Promise.all(database.tables.map((table) => table.clear()))
+}

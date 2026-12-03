@@ -29,7 +29,7 @@ export interface SpotifyTrack {
     release_date?: string
   }
   preview_url: string | null
-  popularity: number
+  popularity?: number
   explicit: boolean
   duration_ms: number
 }
@@ -83,7 +83,9 @@ async function request<T>(path: string, init?: RequestInit, attempt = 0): Promis
   })
 
   if (response.status === 429 && attempt < 3) {
-    const delay = Number(response.headers.get('Retry-After') || 1) * 1000
+    // Back off exponentially when the header is missing; cap the wait so an
+    // exhausted quota surfaces as an error instead of freezing the sync.
+    const delay = Math.min(30, Number(response.headers.get('Retry-After')) || 2 ** attempt) * 1000
     await new Promise((resolve) => window.setTimeout(resolve, delay))
     return request<T>(path, init, attempt + 1)
   }
@@ -200,17 +202,27 @@ export interface PlaylistTrackItem {
   track: SpotifyTrack | null
 }
 
-export const getUserPlaylists = (offset = 0, limit = 50) =>
-  request<{ items: SpotifyPlaylistItem[]; total: number; next: string | null }>(
+type RawPlaylist = Omit<SpotifyPlaylistItem, 'tracks'> & { tracks?: { total: number }; items?: { total: number } }
+
+/** Spotify renamed a playlist's `tracks` to `items`; accept both. */
+export const normalizePlaylist = (raw: RawPlaylist): SpotifyPlaylistItem => ({
+  ...raw,
+  tracks: { total: raw.tracks?.total ?? raw.items?.total ?? 0 },
+})
+
+export const getUserPlaylists = async (offset = 0, limit = 50) => {
+  const page = await request<{ items: RawPlaylist[]; total: number; next: string | null }>(
     `/me/playlists?offset=${offset}&limit=${limit}`
   )
+  return { ...page, items: (page?.items ?? []).filter(Boolean).map(normalizePlaylist) }
+}
 
 export async function getAllUserPlaylists(): Promise<SpotifyPlaylistItem[]> {
   const all: SpotifyPlaylistItem[] = []
   let offset = 0
   for (;;) {
     const page = await getUserPlaylists(offset, 50)
-    if (!page?.items?.length) break
+    if (!page.items.length) break
     all.push(...page.items)
     offset += page.items.length
     if (offset >= page.total || !page.next) break
@@ -218,15 +230,33 @@ export async function getAllUserPlaylists(): Promise<SpotifyPlaylistItem[]> {
   return all
 }
 
-export const getPlaylistTracks = (playlistId: string, offset: number, limit = 50) =>
-  request<{ items: PlaylistTrackItem[]; total: number }>(
-    `/playlists/${encodeURIComponent(playlistId)}/tracks?offset=${offset}&limit=${limit}&additional_types=track`
-  )
+type RawPlaylistEntry = { added_at: string; track?: unknown; item?: unknown }
 
-export const getPlaylistMeta = (playlistId: string) =>
-  request<{ id: string; name: string; tracks: { total: number }; images: SpotifyImage[] }>(
-    `/playlists/${encodeURIComponent(playlistId)}?fields=id,name,tracks.total,images`
+/** Entries carry the song under `item` (new) or `track` (old); episodes become null. */
+export function normalizePlaylistEntry(entry: RawPlaylistEntry): PlaylistTrackItem {
+  const song = [entry.item, entry.track].find(
+    (value): value is SpotifyTrack => typeof value === 'object' && value !== null && 'artists' in value && 'album' in value
   )
+  return { added_at: entry.added_at, track: song ?? null }
+}
+
+export async function getPlaylistTracks(playlistId: string, offset: number, limit = 50) {
+  const base = `/playlists/${encodeURIComponent(playlistId)}`
+  const query = `?offset=${offset}&limit=${limit}&additional_types=track`
+  type Page = { items?: RawPlaylistEntry[]; total: number }
+  let page: Page
+  try {
+    page = await request<Page>(`${base}/items${query}`)
+  } catch (error) {
+    // Extended-quota apps may still only serve the old path.
+    if (!(error instanceof SpotifyApiError) || error.status !== 404) throw error
+    page = await request<Page>(`${base}/tracks${query}`)
+  }
+  return { total: page?.total ?? 0, items: (page?.items ?? []).map(normalizePlaylistEntry) }
+}
+
+export const getPlaylistMeta = async (playlistId: string) =>
+  normalizePlaylist(await request<RawPlaylist>(`/playlists/${encodeURIComponent(playlistId)}`))
 
 /** Accepts raw ID, spotify:playlist:xxx, or https://open.spotify.com/playlist/xxx */
 export function parsePlaylistId(input: string): string | null {
@@ -240,20 +270,50 @@ export function parsePlaylistId(input: string): string | null {
   return null
 }
 
-export async function getArtists(artistIds: string[]) {
+/**
+ * Artist genres. Tries the batch endpoint first; Development Mode apps lost it,
+ * so we fall back to one request per artist. `onArtists` fires as results land
+ * so callers can cache them; a rate limit stops early with a partial list.
+ */
+export async function getArtists(
+  artistIds: string[],
+  onArtists?: (found: SpotifyArtistProfile[], done: number) => Promise<void> | void
+) {
   const artists: SpotifyArtistProfile[] = []
-  const uniqueIds = [...new Set(artistIds.filter(Boolean))]
+  const ids = [...new Set(artistIds.filter(Boolean))]
+  let batch = true
+  let index = 0
 
-  for (let index = 0; index < uniqueIds.length; index += 50) {
-    const chunk = uniqueIds.slice(index, index + 50)
-    try {
-      const result = await request<{ artists: (SpotifyArtistProfile | null)[] }>(`/artists?ids=${chunk.join(',')}`)
-      if (result.artists) {
-        artists.push(...result.artists.filter((a): a is SpotifyArtistProfile => a !== null))
+  while (index < ids.length) {
+    const chunk = ids.slice(index, index + (batch ? 50 : 3))
+    let found: (SpotifyArtistProfile | null)[]
+    let blocked = false
+    if (batch) {
+      try {
+        found = (await request<{ artists: (SpotifyArtistProfile | null)[] }>(`/artists?ids=${chunk.join(',')}`)).artists ?? []
+      } catch (error) {
+        if (error instanceof SpotifyApiError && [400, 403, 404, 410].includes(error.status)) {
+          batch = false
+          continue
+        }
+        break
       }
-    } catch {
-      // Continue even if batch fails
+    } else {
+      const settled = await Promise.allSettled(
+        chunk.map((id) => request<SpotifyArtistProfile>(`/artists/${encodeURIComponent(id)}`))
+      )
+      found = settled.map((r) => (r.status === 'fulfilled' ? r.value : null))
+      blocked = settled.some(
+        (r) => r.status === 'rejected' && r.reason instanceof SpotifyApiError && [401, 403, 429].includes(r.reason.status)
+      )
     }
+    const valid = found
+      .filter((a): a is SpotifyArtistProfile => Boolean(a))
+      .map((a) => ({ ...a, genres: a.genres ?? [] }))
+    artists.push(...valid)
+    index += chunk.length
+    await onArtists?.(valid, index > ids.length ? ids.length : index)
+    if (blocked) break
   }
   return artists
 }
@@ -279,122 +339,40 @@ export async function getAudioFeatures(trackIds: string[]) {
 }
 
 export async function createPlaylist(
-  userId: string,
   name: string,
   trackUrisOrIds: string[],
   description = 'Created with Cartridge — Organize Your Music'
 ): Promise<Playlist> {
-  const token = await getValidAccessToken()
-  if (!token) throw new Error('Connect Spotify to continue.')
+  // Always private: if Spotify refuses, fail instead of publishing publicly.
+  const playlist = await request<Playlist>('/me/playlists', {
+    method: 'POST',
+    body: JSON.stringify({ name, public: false, description }),
+  })
+  if (!playlist?.id) throw new Error('Could not create playlist on Spotify.')
 
-  // 1. Create playlist using /me/playlists or /users/{userId}/playlists.
-  // Privacy-first: new playlists are private unless Spotify rejects it,
-  // in which case we fall back to a public playlist rather than failing.
-  let playlist: Playlist
-  try {
-    playlist = await request<Playlist>('/me/playlists', {
-      method: 'POST',
-      body: JSON.stringify({
-        name,
-        public: false,
-        description,
-      }),
-    })
-  } catch {
-    // Try user endpoint or public: true (last resort)
-    try {
-      playlist = await request<Playlist>(`/users/${encodeURIComponent(userId)}/playlists`, {
-        method: 'POST',
-        body: JSON.stringify({
-          name,
-          public: false,
-          description,
-        }),
-      })
-    } catch {
-      // Last resort: public playlist
-      playlist = await request<Playlist>('/me/playlists', {
-        method: 'POST',
-        body: JSON.stringify({
-          name,
-          public: true,
-          description,
-        }),
-      })
-    }
-  }
-
-  if (!playlist || !playlist.id) {
-    throw new Error('Could not create playlist on Spotify.')
-  }
-
-  // 2. Format canonical track URIs and filter out non-track IDs
-  const canonicalUris = trackUrisOrIds
+  const uris = trackUrisOrIds
     .map((item) => {
-      if (!item) return null
       const clean = item.trim()
       if (clean.startsWith('spotify:track:')) return clean
-      // Clean ID format
-      const idOnly = clean.replace(/[^a-zA-Z0-9]/g, '')
-      return idOnly ? `spotify:track:${idOnly}` : null
+      const id = clean.replace(/[^a-zA-Z0-9]/g, '')
+      return id ? `spotify:track:${id}` : null
     })
     .filter((uri): uri is string => Boolean(uri))
 
-  if (!canonicalUris.length) {
-    return playlist
-  }
-
-  // 3. Add tracks in batches of 100 with multiple endpoint fallbacks
-  for (let index = 0; index < canonicalUris.length; index += 100) {
-    const chunk = canonicalUris.slice(index, index + 100)
-    let added = false
-    let lastErrorDetails = ''
-
-    // Attempt 1: Standard POST /playlists/{id}/tracks with JSON body
+  for (let index = 0; index < uris.length; index += 100) {
+    const init = { method: 'POST', body: JSON.stringify({ uris: uris.slice(index, index + 100) }) }
     try {
-      await request(`/playlists/${playlist.id}/tracks`, {
-        method: 'POST',
-        body: JSON.stringify({
-          uris: chunk,
-        }),
-      })
-      added = true
-    } catch (e) {
-      lastErrorDetails = e instanceof Error ? e.message : String(e)
-    }
-
-    // Attempt 2: Query param /playlists/{id}/tracks?uris=...
-    if (!added) {
       try {
-        const queryParams = encodeURIComponent(chunk.join(','))
-        await request(`/playlists/${playlist.id}/tracks?uris=${queryParams}`, {
-          method: 'POST',
-        })
-        added = true
-      } catch (e) {
-        lastErrorDetails = e instanceof Error ? e.message : String(e)
+        await request(`/playlists/${playlist.id}/items`, init)
+      } catch (error) {
+        // Extended-quota apps may still only serve the old path.
+        if (!(error instanceof SpotifyApiError) || error.status !== 404) throw error
+        await request(`/playlists/${playlist.id}/tracks`, init)
       }
-    }
-
-    // Attempt 3: /playlists/{id}/items
-    if (!added) {
-      try {
-        await request(`/playlists/${playlist.id}/items`, {
-          method: 'POST',
-          body: JSON.stringify({
-            uris: chunk,
-          }),
-        })
-        added = true
-      } catch (e) {
-        lastErrorDetails = e instanceof Error ? e.message : String(e)
-      }
-    }
-
-    if (!added) {
-      throw new Error(`Playlist created, but Spotify rejected adding tracks: ${lastErrorDetails}`)
+    } catch (error) {
+      const details = error instanceof Error ? error.message : String(error)
+      throw new Error(`Playlist created, but Spotify rejected adding tracks: ${details}`)
     }
   }
-
   return playlist
 }

@@ -17,7 +17,7 @@ export function buildShareText(
     `${trackCount.toLocaleString()} tracks · ${artistCount.toLocaleString()} artists${sourceLabel ? ` (${sourceLabel})` : ''}`,
     topGenres.length ? `Top genres: ${topGenres.join(', ')}` : '',
     topArtist ? `Most tracks: ${topArtist.name} (${topArtist.count} tracks)` : '',
-    fav ? `Most popular: ${fav.name} — ${fav.artist} (${fav.popularity}/100)` : '',
+    fav && fav.popularity >= 0 ? `Most popular: ${fav.name} — ${fav.artist} (${fav.popularity}/100)` : '',
   ]
   return lines.filter(Boolean).join('\n')
 }
@@ -172,7 +172,7 @@ export default function ShareCardModal({
               <ol className="share-top">
                 {data.topPopular.map((t) => (
                   <li key={t.id}>
-                    {t.name} — {t.artist} <span>({t.popularity})</span>
+                    {t.name} — {t.artist} {t.popularity >= 0 && <span>({t.popularity})</span>}
                   </li>
                 ))}
               </ol>

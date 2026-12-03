@@ -68,7 +68,7 @@ export default function PlotView({
       case 'loudness':
         return Number((t.audioFeatures?.loudness ?? -14).toFixed(1))
       case 'popularity':
-        return t.popularity
+        return Math.max(0, t.popularity)
       case 'bpm':
         return Math.round(t.audioFeatures?.tempo || 120)
     }

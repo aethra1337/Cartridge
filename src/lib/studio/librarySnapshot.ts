@@ -42,6 +42,14 @@ export function saveSnapshot(entries: Record<string, string>): void {
   }
 }
 
+export function clearSnapshot(): void {
+  try {
+    storage()?.removeItem(KEY)
+  } catch {
+    // ignore
+  }
+}
+
 /** Ids present in the snapshot but missing from the current library. */
 export function diffRemoved(snapshot: LibrarySnapshot | null, currentIds: Set<string>): { id: string; label: string }[] {
   if (!snapshot) return []

@@ -1,8 +1,13 @@
 import type { CustomBinRule, Track } from '../types'
 import { matchCustomBin } from '../studio/customBins'
+import { familiesFor } from './genres'
 
 export type OYMCategory =
   | 'genres'
+  | 'families'
+  | 'artists'
+  | 'years'
+  | 'tempo'
   | 'moods'
   | 'styles'
   | 'decades'
@@ -31,6 +36,10 @@ export function computeAllOYMBins(
 ): Record<OYMCategory, OYMBin[]> {
   const categories: Record<OYMCategory, Map<string, { label: string; trackIds: Set<string>; artists: Set<string>; totalBpm: number; totalEnergy: number }>> = {
     genres: new Map(),
+    families: new Map(),
+    artists: new Map(),
+    years: new Map(),
+    tempo: new Map(),
     moods: new Map(),
     styles: new Map(),
     decades: new Map(),
@@ -89,6 +98,17 @@ export function computeAllOYMBins(
     } else {
       record('genres', 'unclassified-genre', '(unclassified genre)')
     }
+
+    for (const family of familiesFor(track.artistGenres || [])) {
+      record('families', `family-${family.id}`, family.label)
+    }
+    for (const name of new Set(track.artist.split(',').map((a) => a.trim()).filter(Boolean))) {
+      record('artists', `artist-${name.toLowerCase()}`, name)
+    }
+    if (yr) record('years', `year-${yr}`, String(yr))
+    const band =
+      tempo < 90 ? 'Under 90 BPM' : tempo < 110 ? '90–109 BPM' : tempo < 130 ? '110–129 BPM' : tempo < 150 ? '130–149 BPM' : '150+ BPM'
+    record('tempo', `tempo-${band}`, band)
 
     // 2. MOODS — adapted from OYM. The original used Echo Nest-only
     // scores (sadness/anger/happiness) that don't exist in the Spotify API,
@@ -188,8 +208,10 @@ export function computeAllOYMBins(
       record('added', 'over-5-years-ago', 'Over 5 years ago')
     }
 
-    // 6. POPULARITY (OYM criteria)
-    if (pop >= 75) {
+    // 6. POPULARITY (OYM criteria); skipped when Spotify withholds the score
+    if (!(pop >= 0)) {
+      // unknown popularity
+    } else if (pop >= 75) {
       record('popularity', 'top-popular', 'top popular')
     } else if (pop >= 50) {
       record('popularity', 'very-popular', 'very popular')
@@ -248,6 +270,10 @@ export function computeAllOYMBins(
 
   const categoryLabels: Record<OYMCategory, string> = {
     genres: 'Genres',
+    families: 'Families',
+    artists: 'Artists',
+    years: 'Years',
+    tempo: 'Tempo',
     moods: 'Moods',
     styles: 'Styles',
     decades: 'Decades',
@@ -260,6 +286,10 @@ export function computeAllOYMBins(
 
   const result: Record<OYMCategory, OYMBin[]> = {
     genres: [],
+    families: [],
+    artists: [],
+    years: [],
+    tempo: [],
     moods: [],
     styles: [],
     decades: [],

@@ -26,7 +26,7 @@ const dict = {
   exploreBins: { en: 'Explore bins', tr: 'Kutuluları keşfet' },
   heroNote: { en: 'Free · No edits to your library · 1-minute first sync', tr: 'Ücretsiz · Arşivine dokunulmaz · 1 dakikalık ilk eşitleme' },
   statCats: { en: 'organize categories', tr: 'düzenleme kategorisi' },
-  statCov: { en: 'audio coverage', tr: 'ses verisi kapsamı' },
+  statCov: { en: 'tracks binned', tr: 'şarkı kutulanır' },
   statExp: { en: 'click Spotify export', tr: 'tek tıkla Spotify kaydı' },
   bgMotion: { en: 'Background motion', tr: 'Arka plan hareketi' },
   on: { en: 'on', tr: 'açık' },
@@ -303,6 +303,14 @@ const dict = {
   noSavedViews: { en: 'No saved views yet', tr: 'Henüz kayıtlı görünüm yok' },
   // Shortcuts
   shortcutsHint: { en: 'Press / to search', tr: 'Aramak için / tuşuna bas' },
+  // Advanced filters
+  matchAny: { en: 'Match any bin', tr: 'Herhangi biri' },
+  matchAll: { en: 'Match all bins', tr: 'Hepsi birden' },
+  explicitAll: { en: 'All tracks', tr: 'Tüm şarkılar' },
+  explicitClean: { en: 'Clean only', tr: 'Sadece temiz' },
+  explicitOnly: { en: 'Explicit only', tr: 'Sadece explicit' },
+  includeBin: { en: 'Combine: include this bin', tr: 'Birleştir: bu kutuyu dahil et' },
+  excludeBin: { en: 'Exclude this bin', tr: 'Bu kutuyu hariç tut' },
   // WhatsNew tabs
   addedTab: { en: 'Added', tr: 'Eklenenler' },
   removedTab: { en: 'Removed', tr: 'Silinenler' },

@@ -22,11 +22,10 @@ import {
   Wand2,
   X,
 } from 'lucide-react'
-import './App.css'
 import './modern.css'
-import { getAccessToken, loginWithSpotify, logout } from './lib/spotify/auth'
+import { getAccessToken, getValidAccessToken, loginWithSpotify, logout } from './lib/spotify/auth'
 import { syncPlaylistTracks, syncSavedTracks, syncAllTracks, getLastSync, type SyncProgress } from './lib/cache/hydration'
-import { database, type SyncHistoryRecord } from './lib/cache/database'
+import { clearLibrary, database, type SyncHistoryRecord } from './lib/cache/database'
 import {
   createPlaylist,
   getAllUserPlaylists,
@@ -43,14 +42,17 @@ import { PLAYLIST_PRESETS, type PlaylistPreset } from './lib/oym/presets'
 import { estimateAudioFeatures } from './lib/oym/audioIntelligence'
 import { buildDemoTracks } from './lib/demo/tracks'
 import { flowLabel, flowScore, optimizeFlow, transitionScores } from './lib/dj/flow'
-import { LangToggle, useT } from './lib/i18n'
+import { LangToggle, useLang, useT } from './lib/i18n'
+import { EMPTY_FILTERS, activeFilterCount, binKey, createFilter, indexBins, sanitizeFilters, toggleBin, type AdvancedFilters } from './lib/oym/filters'
+import { genreLabel } from './lib/oym/genres'
+import { BinChips, RangeFilters } from './components/AdvancedFilters/AdvancedFilters'
 import { loadStudioState, saveStudioState, clearStudioState, MAX_PERSISTED_IDS } from './lib/studio/persist'
 import { buildViewSearch } from './lib/studio/viewParams'
 import { createCustomBin, loadCustomBins, saveCustomBins, MAX_CUSTOM_BINS } from './lib/studio/customBins'
 import { copyText } from './lib/studio/clipboard'
 import { exportBackup, importBackup } from './lib/cache/backup'
 import { createSavedView, loadSavedViews, saveSavedViews, MAX_SAVED_VIEWS, type SavedView } from './lib/studio/savedViews'
-import { saveSnapshot } from './lib/studio/librarySnapshot'
+import { clearSnapshot, saveSnapshot } from './lib/studio/librarySnapshot'
 import type { CustomBinRule, Track } from './lib/types'
 
 const PlotView = lazy(() => import('./components/PlotView'))
@@ -85,7 +87,7 @@ const MAX_STAGING_ROWS = 400
 const MAX_MOBILE_ROWS = 200
 
 const VALID_TABS: Tab[] = ['tracks', 'plots', 'staging', 'compare', 'stats', 'duplicates']
-const VALID_CATEGORIES: OYMCategory[] = ['genres', 'moods', 'styles', 'decades', 'added', 'popularity', 'duration', 'sources', 'custom']
+const VALID_CATEGORIES: OYMCategory[] = ['genres', 'families', 'artists', 'years', 'tempo', 'moods', 'styles', 'decades', 'added', 'popularity', 'duration', 'sources', 'custom']
 const VALID_SORT_KEYS: SortKey[] = ['name', 'artist', 'year', 'bpm', 'energy', 'danceability', 'valence', 'acousticness', 'speechiness', 'popularity', 'duration', 'addedAt', 'loudness', 'liveness']
 const VALID_STAGING_ORDERS = ['natural', 'bpm_asc', 'bpm_desc', 'energy_ramp', 'popularity', 'newest']
 
@@ -123,6 +125,7 @@ function trackMatchesMood(track: Track, mood: string): boolean {
 
 function Studio() {
   const t = useT()
+  const { lang } = useLang()
   const [searchParams] = useSearchParams()
   // Demo mode (?demo=1): browse a bundled fictional collection, no login,
   // no IndexedDB writes. Saving/exporting still asks to connect first.
@@ -170,6 +173,8 @@ function Studio() {
   )
   const [binSearch, setBinSearch] = useState('')
 
+  const [advanced, setAdvanced] = useState<AdvancedFilters>(() => persisted?.advanced ?? EMPTY_FILTERS)
+
   // User-defined bins (genre-keyword rules, persisted locally)
   const [customBins, setCustomBins] = useState<CustomBinRule[]>(() => loadCustomBins())
   const [customLabel, setCustomLabel] = useState('')
@@ -185,6 +190,7 @@ function Studio() {
     activeCategory,
     activeBinId,
     sorts: sorts.map((s) => ({ key: s.key, direction: s.direction })),
+    advanced,
   })
   const saveCurrentView = () => {
     const view = createSavedView(viewName, snapshotView())
@@ -196,6 +202,7 @@ function Studio() {
     const view = savedViews.find((v) => v.id === id)
     if (!view) return
     setSearch(view.search)
+    setAdvanced(sanitizeFilters(view.advanced))
     const s = view.sliders
     if (typeof s.minBpm === 'number') setMinBpm(s.minBpm)
     if (typeof s.maxBpm === 'number') setMaxBpm(s.maxBpm)
@@ -361,6 +368,20 @@ function Studio() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isDemo])
 
+  // Revive an expired access token with the stored refresh token
+  useEffect(() => {
+    if (getAccessToken()) return
+    let cancelled = false
+    getValidAccessToken()
+      .then((fresh) => {
+        if (!cancelled && fresh) setToken(fresh)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
   // Fresh-connect flag set by the /callback page
   useEffect(() => {
     let flag = false
@@ -417,12 +438,14 @@ function Studio() {
     getCurrentUser()
       .then((user) => {
         if (cancelled) return
-        const premium = user.product === 'premium'
-        setIsPremium(premium)
-        if (premium) {
+        if (user.product && user.product !== 'premium') {
+          setIsPremium(false)
+        } else {
           ensurePlayer()
             .then((id) => {
-              if (!cancelled) setPlayerDeviceId(id)
+              if (cancelled) return
+              setPlayerDeviceId(id)
+              setIsPremium(id !== null)
             })
             .catch(() => {})
         }
@@ -463,7 +486,7 @@ function Studio() {
         getLastSync().then(setLastSync).catch(() => {})
         setSyncProgress(null)
         setNotice({
-          message: warningMsg || `Successfully synced ${syncedTracks.length.toLocaleString()} songs with complete Organize Your Music categories!`,
+          message: warningMsg || `Successfully synced ${syncedTracks.length.toLocaleString()} songs into Organize Your Music categories!`,
           type: warningMsg ? 'info' : 'success',
         })
         if (!warningMsg) notifySyncDone(`Synced ${syncedTracks.length.toLocaleString()} songs.`)
@@ -597,10 +620,11 @@ function Studio() {
         activeCategory,
         activeBinId,
         sorts,
+        advanced,
       })
     }, 500)
     return () => window.clearTimeout(id)
-  }, [isDemo, selectedIds, stagingSortOrder, stagingOrder, playlistName, playlistDescription, tab, search, minBpm, maxBpm, minEnergy, maxEnergy, minValence, maxValence, minDance, maxDance, minPop, maxPop, activeCategory, activeBinId, sorts])
+  }, [isDemo, selectedIds, stagingSortOrder, stagingOrder, playlistName, playlistDescription, tab, search, minBpm, maxBpm, minEnergy, maxEnergy, minValence, maxValence, minDance, maxDance, minPop, maxPop, activeCategory, activeBinId, sorts, advanced])
 
   // Shareable views: mirror tab/category/bin/search into the URL (debounced)
   useEffect(() => {
@@ -621,9 +645,11 @@ function Studio() {
 // Auto‑sync once when the Spotify liked‑songs count differs from the local cache (liked source only)
 const autoSyncedRef = useRef(false)
 useEffect(() => {
-  if (token && sourceKind === 'liked' && spotifyLiveCount !== null && spotifyLiveCount !== tracks.length && !autoSyncedRef.current && !syncInFlight.current) {
+  if (!isDemo && token && sourceKind === 'liked' && spotifyLiveCount !== null && spotifyLiveCount !== tracks.length && !autoSyncedRef.current && !syncInFlight.current) {
     autoSyncedRef.current = true
-    void syncRef.current()
+    void getLastSync().then((last) => {
+      if (!last || last.kind === 'liked') void syncRef.current()
+    })
   }
   // eslint-disable-next-line react-hooks/exhaustive-deps
 }, [token, spotifyLiveCount])
@@ -632,6 +658,9 @@ useEffect(() => {
   const allOYMBins = useMemo(() => {
     return computeAllOYMBins(tracks, tracks.length ? sourceLabel : undefined, customBins)
   }, [tracks, sourceLabel, customBins])
+
+  const binIndex = useMemo(() => indexBins(allOYMBins), [allOYMBins])
+  const binName = (bin: OYMBin) => (bin.category === 'genres' ? genreLabel(bin.label, lang) : bin.label)
 
   // Persist custom bin rules locally
   useEffect(() => {
@@ -659,8 +688,8 @@ useEffect(() => {
     const list = allOYMBins[activeCategory] || []
     if (!binSearch.trim()) return list
     const q = binSearch.toLowerCase()
-    return list.filter((b) => b.label.toLowerCase().includes(q))
-  }, [allOYMBins, activeCategory, binSearch])
+    return list.filter((b) => b.label.toLowerCase().includes(q) || genreLabel(b.label, lang).toLowerCase().includes(q))
+  }, [allOYMBins, activeCategory, binSearch, lang])
 
   // Find active bin object across all categories
   const activeBinObject = useMemo<OYMBin | null>(() => {
@@ -691,6 +720,7 @@ useEffect(() => {
     setMaxDance(100)
     setMinPop(0)
     setMaxPop(100)
+    setAdvanced(EMPTY_FILTERS)
   }
 
   const isFiltersApplied =
@@ -704,12 +734,16 @@ useEffect(() => {
     minDance > 0 ||
     maxDance < 100 ||
     minPop > 0 ||
-    maxPop < 100
+    maxPop < 100 ||
+    activeFilterCount(advanced) > 0
 
   // Filtered tracks based on bin, multi-filters, and search
   const filteredTracks = useMemo(() => {
+    const passesAdvanced = createFilter(advanced, binIndex)
     return tracks
       .filter((track) => {
+        if (!passesAdvanced(track)) return false
+
         // Bin check
         if (activeBinTrackIds && !activeBinTrackIds.has(track.id)) {
           return false
@@ -732,7 +766,7 @@ useEffect(() => {
         if (energy < minEnergy || energy > maxEnergy) return false
         if (valence < minValence || valence > maxValence) return false
         if (dance < minDance || dance > maxDance) return false
-        if (pop < minPop || pop > maxPop) return false
+        if ((minPop > 0 || maxPop < 100) && !(pop >= minPop && pop <= maxPop)) return false
 
         return true
       })
@@ -810,6 +844,8 @@ useEffect(() => {
     minPop,
     maxPop,
     sorts,
+    advanced,
+    binIndex,
   ])
 
   // Selected tracks for staging with optional order (incl. DJ flow order)
@@ -940,11 +976,9 @@ useEffect(() => {
 
   const updateSort = (key: SortKey) => {
     setSorts((current) => {
-      const existing = current.find((item) => item.key === key)
-      if (existing) {
-        return current.map((item) => (item.key === key ? { ...item, direction: item.direction === 1 ? -1 : 1 } : item))
-      }
-      return [{ key, direction: -1 }, ...current.filter((item) => item.key !== key)]
+      const [primary, ...rest] = current
+      if (primary?.key === key) return [{ key, direction: primary.direction === 1 ? -1 : 1 }, ...rest]
+      return [{ key, direction: -1 as const }, ...current.filter((item) => item.key !== key)].slice(0, 5)
     })
   }
 
@@ -966,9 +1000,7 @@ useEffect(() => {
     setIsSavingPlaylist(true)
     try {
       setNotice({ message: `Creating and exporting "${title}" with ${trackList.length} tracks to Spotify...`, type: 'info' })
-      const user = await getCurrentUser()
       const playlist = await createPlaylist(
-        user.id,
         title,
         trackList.map((t) => t.id),
         desc
@@ -1035,7 +1067,7 @@ useEffect(() => {
         tr.audioFeatures ? Math.round(tr.audioFeatures.energy * 100) : '',
         tr.audioFeatures ? Math.round(tr.audioFeatures.danceability * 100) : '',
         tr.audioFeatures ? Math.round(tr.audioFeatures.valence * 100) : '',
-        tr.popularity,
+        tr.popularity >= 0 ? tr.popularity : '',
         `${Math.floor(tr.durationMs / 60000)}:${String(Math.floor(tr.durationMs / 1000) % 60).padStart(2, '0')}`,
         tr.id,
       ]
@@ -1108,7 +1140,7 @@ useEffect(() => {
 
   // Active bin title details
   const activeBinTitle = activeBinObject
-    ? `${activeBinObject.label} (${activeBinObject.trackCount} tracks / ${activeBinObject.artistCount} artists)`
+    ? `${binName(activeBinObject)} (${activeBinObject.trackCount} tracks / ${activeBinObject.artistCount} artists)`
     : `All Tracks (${tracks.length.toLocaleString()} tracks / ${new Set(tracks.map((t) => t.artist)).size} artists)`
 
   // Unique decades for wizard
@@ -1191,7 +1223,9 @@ useEffect(() => {
                   setStagingOrder(null)
                   setSyncProgress(null)
                   setNotice({ message: 'Disconnected. Local track cache cleared.', type: 'info' })
-                  void database.tracks.clear().catch(() => {})
+                  clearSnapshot()
+                  setLastSync(null)
+                  void clearLibrary().catch(() => {})
                 }}
               >
                 <LogOut size={15} />
@@ -1245,23 +1279,27 @@ useEffect(() => {
                 <Sparkles size={13} /> {t('whatsNewTitle')}
               </button>
             )}
-            <button
-              className="button button-light"
-              style={{ height: 34, padding: '0 12px', fontSize: 12 }}
-              onClick={downloadBackup}
-              disabled={!tracks.length}
-              title="Download the on-device library as JSON"
-            >
-              <Download size={13} /> {t('backup')}
-            </button>
-            <button
-              className="button button-light"
-              style={{ height: 34, padding: '0 12px', fontSize: 12 }}
-              onClick={() => restoreInputRef.current?.click()}
-              title="Restore a library backup from JSON"
-            >
-              <RefreshCw size={13} /> {t('restore')}
-            </button>
+            {!isDemo && (
+              <>
+                <button
+                  className="button button-light"
+                  style={{ height: 34, padding: '0 12px', fontSize: 12 }}
+                  onClick={downloadBackup}
+                  disabled={!tracks.length}
+                  title="Download the on-device library as JSON"
+                >
+                  <Download size={13} /> {t('backup')}
+                </button>
+                <button
+                  className="button button-light"
+                  style={{ height: 34, padding: '0 12px', fontSize: 12 }}
+                  onClick={() => restoreInputRef.current?.click()}
+                  title="Restore a library backup from JSON"
+                >
+                  <RefreshCw size={13} /> {t('restore')}
+                </button>
+              </>
+            )}
             <input
               ref={restoreInputRef}
               type="file"
@@ -1407,6 +1445,10 @@ useEffect(() => {
               {(
                 [
                   { id: 'genres', label: 'Genres', count: allOYMBins.genres.length },
+                  { id: 'families', label: 'Families', count: allOYMBins.families.length },
+                  { id: 'artists', label: 'Artists', count: allOYMBins.artists.length },
+                  { id: 'years', label: 'Years', count: allOYMBins.years.length },
+                  { id: 'tempo', label: 'Tempo', count: allOYMBins.tempo.length },
                   { id: 'moods', label: 'Moods', count: allOYMBins.moods.length },
                   { id: 'styles', label: 'Styles', count: allOYMBins.styles.length },
                   { id: 'decades', label: 'Decades', count: allOYMBins.decades.length },
@@ -1494,12 +1536,25 @@ useEffect(() => {
                 onClick={() => setActiveBinId(bin.id)}
               >
                 <div className="bin-title">
-                  <span className="bin-name">{bin.label}</span>
+                  <span className="bin-name">{binName(bin)}</span>
                   <span className="bin-desc">
                     {bin.trackCount} tracks / {bin.artistCount} artists
                   </span>
                 </div>
                 <div className="bin-meta">
+                  {(['include', 'exclude'] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      className={`bin-action-btn ${advanced[mode].includes(binKey(bin)) ? 'on' : ''}`}
+                      title={t(mode === 'include' ? 'includeBin' : 'excludeBin')}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setAdvanced((current) => toggleBin(current, binKey(bin), mode))
+                      }}
+                    >
+                      {mode === 'include' ? '+' : '−'}
+                    </button>
+                  ))}
                   {bin.category === 'custom' && (
                     <button
                       className="bin-action-btn"
@@ -1637,6 +1692,8 @@ useEffect(() => {
               {t('tabDuplicates')}
             </button>
           </nav>
+
+          <BinChips filters={advanced} bins={binIndex} onChange={setAdvanced} />
 
           {/* TAB: TRACKS VIEW */}
           {tab === 'tracks' && (
@@ -1800,6 +1857,7 @@ useEffect(() => {
                     </div>
                   </div>
                 )}
+                {showSliders && <RangeFilters filters={advanced} onChange={setAdvanced} />}
               </div>
 
               {/* Insights Bar */}
@@ -1896,7 +1954,7 @@ useEffect(() => {
                         <td>{track.audioFeatures ? `${Math.round(track.audioFeatures.speechiness * 100)}%` : '—'}</td>
                         <td>{track.audioFeatures ? `${track.audioFeatures.loudness.toFixed(1)} dB` : '—'}</td>
                         <td>{track.audioFeatures ? `${Math.round(track.audioFeatures.liveness * 100)}%` : '—'}</td>
-                        <td>{track.popularity}</td>
+                        <td>{track.popularity >= 0 ? track.popularity : '—'}</td>
                         <td>{`${Math.floor(track.durationMs / 60000)}:${String(Math.floor(track.durationMs / 1000) % 60).padStart(2, '0')}`}</td>
                       </tr>
                     ))}

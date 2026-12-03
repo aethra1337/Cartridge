@@ -1,3 +1,5 @@
+import type { AdvancedFilters } from '../oym/filters'
+
 /** Named filter snapshots: search + sliders + category/bin + sorts. */
 export interface SavedView {
   id: string
@@ -7,6 +9,7 @@ export interface SavedView {
   activeCategory: string
   activeBinId: string
   sorts: { key: string; direction: 1 | -1 }[]
+  advanced?: AdvancedFilters
 }
 
 export const MAX_SAVED_VIEWS = 20

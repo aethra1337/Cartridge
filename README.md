@@ -5,6 +5,10 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/aethra1337/Cartridge/actions/workflows/ci.yml"><img src="https://github.com/aethra1337/Cartridge/actions/workflows/ci.yml/badge.svg" alt="CI status" /></a>
+</p>
+
+<p align="center">
   <strong>Get your music collection in order.</strong><br />
   Sync your Spotify library, browse it in genre, mood and decade bins, and turn any selection into a new playlist in one click.
 </p>
@@ -26,14 +30,14 @@
 |---|---|
 | ![Plot view](docs/screenshots/plot.png) | ![Stats view](docs/screenshots/stats.png) |
 
-To add screenshots: save PNG files with these exact names into `docs/screenshots/` (`landing.png`, `studio.png`, `plot.png`, `stats.png`), then commit and push. Recommended size is 1600x900.
-
 ---
 
 ## What it does
 
 - Sync Liked Songs, a single playlist, or your full library (liked songs plus every owned and followed playlist, de-duplicated).
-- Browse automatic bins: genre, mood, decade, energy, plus custom bins with your own rules.
+- Browse automatic bins: genres, genre families, artists, release years, tempo, moods, styles, decades, date added, popularity, duration, source, plus custom bins with your own rules.
+- Combine bins from any category: include (match any or all) and exclude.
+- Range filters for BPM, energy, valence, danceability, popularity, acousticness, instrumentalness, speechiness, liveness, loudness, year, duration and recency, plus an explicit switch.
 - Filter and plot audio attributes. Drag a box on the plot to stage many tracks at once.
 - Stage tracks, optimize DJ flow (BPM ramp, energy curve), compare two bins side by side, hunt duplicate releases.
 - Save the result back to Spotify as a new playlist in one click.
@@ -42,7 +46,7 @@ To add screenshots: save PNG files with these exact names into `docs/screenshots
 
 ## Quick start
 
-You need Node 20 and a Spotify Client ID. No client secret is required, auth uses PKCE and runs fully client-side.
+You need Node 22.12 or newer and a Spotify Client ID. No client secret is required, auth uses PKCE and runs fully client-side.
 
 1. Go to the [Spotify Dashboard](https://developer.spotify.com/dashboard) and create an app.
 2. Open Settings, add this Redirect URI, then press Save:
@@ -70,7 +74,15 @@ npm run dev
 
 6. Open `https://localhost:5173`. Your browser shows a one-time self-signed certificate warning, accept it to continue. Always use the `localhost` address, `127.0.0.1` is a different origin and breaks login.
 
-Note: Spotify closed the `/audio-features` endpoint for newer apps. The app backfills missing audio attributes deterministically from genre profiles (`src/lib/oym/audioIntelligence.ts`).
+## Spotify limitations
+
+Apps in Spotify's Development Mode are restricted (see the [February 2026 migration guide](https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide)):
+
+- The app owner needs Spotify Premium, and only a handful of allowlisted users can log in.
+- Only playlists you own or collaborate on can be read. Others are skipped during a full sync.
+- Artist genres may cost one request per artist. They are cached for 30 days; if a sync hits the rate limit, sync again later to continue.
+- Popularity is not returned, so it shows as unknown.
+- `/audio-features` is closed to newer apps. Missing BPM, energy, mood and other audio values are **estimates** generated from genre profiles (`src/lib/oym/audioIntelligence.ts`), not measurements.
 
 ## Scripts
 
@@ -90,7 +102,7 @@ Note: Spotify closed the `/audio-features` endpoint for newer apps. The app back
 
 ## How it works
 
-No backend. Spotify PKCE auth runs in the browser, tokens live in `localStorage`. Tracks are cached in IndexedDB via Dexie. Missing audio features are estimated by the Audio Intelligence engine so filtering, plotting and flow scoring always work.
+No backend. Spotify PKCE auth runs in the browser, tokens live in `localStorage`. Tracks and artist genres are cached in IndexedDB via Dexie, and disconnecting wipes them. New playlists are always created as private.
 
 ## Project structure
 
@@ -104,7 +116,8 @@ No backend. Spotify PKCE auth runs in the browser, tokens live in `localStorage`
 - `src/components/ShareCard/` — shareable playlist card
 - `src/lib/spotify/` — PKCE auth plus API client and playback
 - `src/lib/cache/` — Dexie database, sync, hydration, backup
-- `src/lib/oym/` — bins, presets, audio estimates, duplicate detection
+- `src/components/AdvancedFilters/` — range filters and combined-bin chips
+- `src/lib/oym/` — bins, genre families, filters, presets, audio estimates, duplicate detection
 - `src/lib/demo/` — bundled fictional collection for `/app?demo=1`
 - `src/lib/dj/` — DJ flow scoring and ordering
 - `src/lib/studio/` — persist, custom bins, saved views, snapshots, clipboard

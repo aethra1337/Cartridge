@@ -97,7 +97,7 @@ export const PLAYLIST_PRESETS: PlaylistPreset[] = [
     description: 'Undiscovered indie tracks, b-sides, and deep cuts with lower popularity.',
     suggestedPlaylistTitle: 'Cartridge: Hidden Gems & Deep Cuts',
     suggestedDescription: 'Underrated, indie and deep-cut tracks from my Liked Songs.',
-    filter: (track) => track.popularity <= 40,
+    filter: (track) => track.popularity >= 0 && track.popularity <= 40,
     sort: (a, b) => a.popularity - b.popularity,
   },
   {
