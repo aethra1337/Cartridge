@@ -29,6 +29,8 @@ export interface SyncHistoryRecord {
   at: number
   kind: 'liked' | 'playlist' | 'all'
   label: string
+  /** Set for single-playlist syncs. */
+  playlistId?: string
   trackCount: number
   durationMs: number
 }

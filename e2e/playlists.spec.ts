@@ -110,7 +110,9 @@ test('unplaylisted bin, append to a playlist and smart playlist updates', async 
   spotify.liked.unshift('a6')
   await syncEverything(page, 6)
   await page.reload()
-  await expect(page.getByText(/6 tracks ·/)).toBeVisible()
+  // The synced source survives a reload
+  await expect(page.getByText('6 tracks · All of your music')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Organize Everything' })).toBeVisible()
   await page.getByRole('button', { name: 'Update smart playlist: Everything' }).click()
   await dialog.getByRole('button', { name: 'Add songs (1)' }).click()
   await expect(dialog).toBeHidden()

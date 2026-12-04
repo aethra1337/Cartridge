@@ -382,6 +382,7 @@ export async function syncPlaylistTracks(
     at: Date.now(),
     kind: 'playlist',
     label: playlistName,
+    playlistId,
     trackCount: tracks.length,
     durationMs: Date.now() - startedAt,
   })

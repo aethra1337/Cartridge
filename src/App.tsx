@@ -382,6 +382,17 @@ function Studio() {
       setNotice({ message: t('demoNotice'), type: 'info' })
     } else {
       loadStoredTracks()
+      // The cache holds whatever was synced last: restore that source too,
+      // so its name is right and the next sync does not swap collections.
+      void getLastSync().then((last) => {
+        if (!last) return
+        setSourceKind(last.kind)
+        setSourceLabel(last.kind === 'all' ? t('allMusic') : last.label)
+        if (last.playlistId) {
+          setSelectedPlaylistId(last.playlistId)
+          setPlaylistUriInput(`spotify:playlist:${last.playlistId}`)
+        }
+      })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isDemo])
