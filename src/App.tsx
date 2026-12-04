@@ -19,6 +19,7 @@ import {
   Share2,
   Sliders,
   Sparkles,
+  Tag,
   Wand2,
   X,
 } from 'lucide-react'
@@ -55,6 +56,7 @@ import { createCustomBin, loadCustomBins, saveCustomBins, MAX_CUSTOM_BINS } from
 import { copyText } from './lib/studio/clipboard'
 import { exportBackup, importBackup } from './lib/cache/backup'
 import { createSavedView, loadSavedViews, saveSavedViews, sourceKey, MAX_SAVED_VIEWS, type SavedView } from './lib/studio/savedViews'
+import { deleteTag, listTags, loadTags, saveTags, type TagMap } from './lib/studio/tags'
 import { queryTracks, resolveView, SORT_KEYS, type SortKey } from './lib/studio/applyView'
 import { clearSnapshot, saveSnapshot } from './lib/studio/librarySnapshot'
 import type { CustomBinRule, Track } from './lib/types'
@@ -66,6 +68,7 @@ const StatsView = lazy(() => import('./components/StatsView/StatsView'))
 const ShareCardModal = lazy(() => import('./components/ShareCard/ShareCard'))
 const WhatsNewModal = lazy(() => import('./components/WhatsNew/WhatsNew'))
 const SyncHistoryModal = lazy(() => import('./components/SyncHistory/SyncHistory'))
+const TagEditorModal = lazy(() => import('./components/TagEditor/TagEditor'))
 const PlaylistTargetModal = lazy(() => import('./components/PlaylistTarget/PlaylistTarget'))
 
   type Tab = 'tracks' | 'plots' | 'staging' | 'compare' | 'stats' | 'duplicates'
@@ -86,7 +89,7 @@ const COLUMNS = [
 ] as const
 
 const VALID_TABS: Tab[] = ['tracks', 'plots', 'staging', 'compare', 'stats', 'duplicates']
-const VALID_CATEGORIES: OYMCategory[] = ['genres', 'families', 'artists', 'years', 'tempo', 'moods', 'styles', 'decades', 'added', 'popularity', 'duration', 'sources', 'custom']
+const VALID_CATEGORIES: OYMCategory[] = ['genres', 'families', 'artists', 'years', 'tempo', 'moods', 'styles', 'decades', 'added', 'popularity', 'duration', 'sources', 'custom', 'tags']
 const VALID_SORT_KEYS: readonly string[] = SORT_KEYS
 const VALID_STAGING_ORDERS = ['natural', 'bpm_asc', 'bpm_desc', 'energy_ramp', 'popularity', 'newest']
 
@@ -195,6 +198,17 @@ function Studio() {
   const [customBins, setCustomBins] = useState<CustomBinRule[]>(() => loadCustomBins())
   const [customLabel, setCustomLabel] = useState('')
   const [customKeywords, setCustomKeywords] = useState('')
+
+  // Manual tags (stored per track id, independent of syncs)
+  const [tags, setTags] = useState<TagMap>(() => loadTags(isDemo))
+  const [tagEditorOpen, setTagEditorOpen] = useState(false)
+  const updateTags = (next: TagMap) => {
+    setTags(next)
+    if (!saveTags(isDemo, next)) setNotice({ message: t('tagsNotSaved'), type: 'error' })
+  }
+  const removeTagEverywhere = (name: string) => {
+    if (window.confirm(`${t('deleteTagConfirm')} "${name}"`)) updateTags(deleteTag(tags, name))
+  }
 
   // Saved views (named filter snapshots)
   const [savedViews, setSavedViews] = useState<SavedView[]>(() => loadSavedViews())
@@ -325,7 +339,10 @@ function Studio() {
       .text()
       .then((raw) => importBackup(raw))
       .then((count) =>
-        loadStoredTracks().then(() => count)
+        loadStoredTracks().then(() => {
+          setTags(loadTags(false))
+          return count
+        })
       )
       .then((count) =>
         database.tracks.toArray().then((all) => {
@@ -618,6 +635,7 @@ function Studio() {
         setWhatsNewOpen(false)
         setHistoryOpen(false)
         setPlaylistTarget(null)
+        setTagEditorOpen(false)
         return
       }
       if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey) {
@@ -686,8 +704,8 @@ useEffect(() => {
 
   // Compute all OYM Bins (Genres, Moods, Styles, Decades, Added, Popularity, Duration, Sources, Custom)
   const allOYMBins = useMemo(() => {
-    return computeAllOYMBins(tracks, tracks.length ? sourceLabel : undefined, customBins)
-  }, [tracks, sourceLabel, customBins])
+    return computeAllOYMBins(tracks, tracks.length ? sourceLabel : undefined, customBins, tags)
+  }, [tracks, sourceLabel, customBins, tags])
 
   const binIndex = useMemo(() => indexBins(allOYMBins), [allOYMBins])
   const binName = (bin: OYMBin) => {
@@ -1045,7 +1063,7 @@ useEffect(() => {
       `"${String(value ?? '').replace(/"/g, '""')}"`
     const header = [
       'Title', 'Artist', 'Album', 'Top Genre', 'Year', 'Added', 'BPM',
-      'Energy %', 'Dance %', 'Valence %', 'Popularity', 'Duration', 'Spotify ID',
+      'Energy %', 'Dance %', 'Valence %', 'Popularity', 'Duration', 'Spotify ID', 'Tags',
     ]
     const lines = filteredTracks.map((tr) =>
       [
@@ -1062,6 +1080,7 @@ useEffect(() => {
         tr.popularity >= 0 ? tr.popularity : '',
         `${Math.floor(tr.durationMs / 60000)}:${String(Math.floor(tr.durationMs / 1000) % 60).padStart(2, '0')}`,
         tr.id,
+        tags[tr.id]?.join('; ') ?? '',
       ]
         .map(esc)
         .join(',')
@@ -1386,8 +1405,9 @@ useEffect(() => {
                   { id: 'duration', label: 'Duration', count: allOYMBins.duration.length },
                   { id: 'sources', label: 'Sources', count: allOYMBins.sources.length },
                   { id: 'custom', label: 'Custom', count: allOYMBins.custom.length },
+                  { id: 'tags', label: 'Tags', count: allOYMBins.tags.length },
                 ] as const
-              ).filter((cat) => !(genresMissing && cat.id === 'genres') && (cat.count > 0 || cat.id === 'custom' || cat.id === activeCategory)).map((cat) => (
+              ).filter((cat) => !(genresMissing && cat.id === 'genres') && (cat.count > 0 || cat.id === 'custom' || cat.id === 'tags' || cat.id === activeCategory)).map((cat) => (
                 <button
                   key={cat.id}
                   className={`dimension-btn ${activeCategory === cat.id ? 'active' : ''}`}
@@ -1438,6 +1458,8 @@ useEffect(() => {
               {customBins.length === 0 && <span className="plot-hint">{t('customEmpty')}</span>}
             </div>
           )}
+
+          {activeCategory === 'tags' && listTags(tags).length === 0 && <p className="plot-hint">{t('tagsEmpty')}</p>}
 
           <div className="bin-search">
             <Search size={13} className="bin-search-icon" />
@@ -1506,6 +1528,18 @@ useEffect(() => {
                       ×
                     </button>
                   )}
+                  {bin.category === 'tags' && (
+                    <button
+                      className="bin-action-btn"
+                      title={t('deleteTag')}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        removeTagEverywhere(bin.label)
+                      }}
+                    >
+                      ×
+                    </button>
+                  )}
                   <button
                     className="bin-action-btn"
                     title={`Create "${bin.label}" playlist on Spotify`}
@@ -1566,6 +1600,9 @@ useEffect(() => {
                 </button>
                 <button onClick={() => openPlaylistTarget({ mode: 'add', tracks: filteredTracks })} disabled={!filteredTracks.length}>
                   <ListPlus size={14} /> {t('addToExisting')} ({filteredTracks.length})
+                </button>
+                <button onClick={() => setTagEditorOpen(true)} disabled={!stagedTracks.length}>
+                  <Tag size={14} /> {t('tagSelected')} ({stagedTracks.length})
                 </button>
                 <button onClick={exportFilteredCsv} disabled={!filteredTracks.length}>
                   <Download size={14} /> {t('exportCsv')} ({filteredTracks.length})
@@ -1775,6 +1812,12 @@ useEffect(() => {
                               </span>
                             )}
                             <span className="title-text">{track.name}</span>
+                            {tags[track.id] && (
+                              <span className="track-tag" title={tags[track.id].join(', ')}>
+                                {tags[track.id][0]}
+                                {tags[track.id].length > 1 && ` +${tags[track.id].length - 1}`}
+                              </span>
+                            )}
                           </span>
                         </td>
                         <td className="artist-cell" title={track.artist}>{track.artist}</td>
@@ -1838,6 +1881,7 @@ useEffect(() => {
                         <span>{track.audioFeatures ? `${Math.round(track.audioFeatures.tempo)} BPM` : '—'}</span>
                         <span>{track.audioFeatures ? `${Math.round(track.audioFeatures.energy * 100)}% NRG` : ''}</span>
                         <span>{track.year || ''}</span>
+                        {tags[track.id]?.map((name) => <span key={name} className="track-tag">{name}</span>)}
                       </div>
                     </div>
                     <div className="track-card-side">
@@ -1942,6 +1986,7 @@ useEffect(() => {
               onMove={moveStaged}
               onSave={() => createAndExportPlaylist(playlistName, stagedTracks, playlistDescription)}
               onAddToExisting={() => openPlaylistTarget({ mode: 'add', tracks: stagedTracks })}
+              onTag={() => setTagEditorOpen(true)}
               onClear={() => {
                 setSelectedIds(new Set())
                 setStagingOrder(null)
@@ -1990,6 +2035,17 @@ useEffect(() => {
       {historyOpen && (
         <Suspense fallback={null}>
           <SyncHistoryModal onClose={() => setHistoryOpen(false)} />
+        </Suspense>
+      )}
+
+      {tagEditorOpen && stagedTracks.length > 0 && (
+        <Suspense fallback={null}>
+          <TagEditorModal
+            trackIds={stagedTracks.map((tr) => tr.id)}
+            tags={tags}
+            onChange={updateTags}
+            onClose={() => setTagEditorOpen(false)}
+          />
         </Suspense>
       )}
 
@@ -2239,6 +2295,7 @@ function StagingView({
   onMove,
   onSave,
   onAddToExisting,
+  onTag,
   onClear,
   onRemove,
   isSaving,
@@ -2255,6 +2312,7 @@ function StagingView({
   onMove: (from: number, to: number) => void
   onSave: () => void
   onAddToExisting: () => void
+  onTag: () => void
   onClear: () => void
   onRemove: (id: string) => void
   isSaving: boolean
@@ -2284,6 +2342,9 @@ function StagingView({
             title="Reorder for the smoothest back-to-back mixes"
           >
             <Wand2 size={14} /> {t('optimizeFlow')}
+          </button>
+          <button className="button button-light" onClick={onTag} disabled={!tracks.length}>
+            <Tag size={14} /> {t('tagSelected')}
           </button>
           <button className="text-button" onClick={onClear} disabled={!tracks.length}>
             <X size={14} /> {t('clearSelection')}

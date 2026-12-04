@@ -36,6 +36,7 @@
 
 - Sync Liked Songs, a single playlist, or your full library (liked songs plus every owned and followed playlist, de-duplicated).
 - Browse automatic bins: artists, release years, decades, date added, duration, styles, tempo and moods (the last two from estimated audio values). Genres, genre families, popularity and custom genre rules work only when Spotify returns that data.
+- Tag selected songs yourself; each tag becomes a bin you can combine, filter and turn into a smart playlist. Tags survive syncs and are included in backups.
 - Combine bins from any category: include (match any or all) and exclude.
 - Virtualized track table with column picker, library statistics and a responsive layout.
 - Range filters for BPM, energy, valence, danceability, popularity, acousticness, instrumentalness, speechiness, liveness, loudness, year, duration and recency, plus an explicit switch.
@@ -118,6 +119,7 @@ No backend. Spotify PKCE auth runs in the browser, tokens live in `localStorage`
 - `src/components/CompareView/` — two-bin comparison
 - `src/components/WhatsNew/` — new tracks since last sync
 - `src/components/PlaylistTarget/` — append to a playlist, link and update smart playlists
+- `src/components/TagEditor/` — manual tags on the selected tracks
 - `src/components/ShareCard/` — shareable playlist card
 - `src/lib/spotify/` — PKCE auth plus API client and playback
 - `src/lib/cache/` — Dexie database, sync, hydration, backup

@@ -322,6 +322,17 @@ const dict = {
   wrongSource: { en: 'Sync the collection this smart playlist was linked on first:', tr: 'Önce bu akıllı listenin bağlandığı koleksiyonu eşitle:' },
   viewBinsMissing: { en: 'A bin used by this view no longer exists, so nothing was changed.', tr: 'Bu görünümün kullandığı bir kutu artık yok; hiçbir şey değiştirilmedi.' },
   connectFirst: { en: 'Connect Spotify to edit playlists.', tr: 'Listeleri düzenlemek için Spotify’ı bağla.' },
+  // Manual tags
+  tagSelected: { en: 'Tag selected', tr: 'Seçilenleri etiketle' },
+  tagName: { en: 'Tag name, e.g. Gym', tr: 'Etiket adı, örn. Spor' },
+  addTag: { en: 'Add tag', tr: 'Etiket ekle' },
+  removeTag: { en: 'Remove tag', tr: 'Etiketi kaldır' },
+  done: { en: 'Done', tr: 'Tamam' },
+  tagLimit: { en: 'Tag limit reached. Delete a tag first.', tr: 'Etiket sınırına ulaşıldı. Önce bir etiket sil.' },
+  tagsEmpty: { en: 'No tags yet. Select songs, then choose Tag selected in the More menu.', tr: 'Henüz etiket yok. Şarkı seç, ardından Diğer menüsünden Seçilenleri etiketle’ye bas.' },
+  deleteTag: { en: 'Delete this tag', tr: 'Bu etiketi sil' },
+  deleteTagConfirm: { en: 'Remove this tag from every song?', tr: 'Bu etiket tüm şarkılardan kaldırılsın mı?' },
+  tagsNotSaved: { en: 'Your browser could not save the tags.', tr: 'Tarayıcın etiketleri kaydedemedi.' },
   // WhatsNew tabs
   addedTab: { en: 'Added', tr: 'Eklenenler' },
   removedTab: { en: 'Removed', tr: 'Silinenler' },

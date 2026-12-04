@@ -21,3 +21,27 @@ test('unknown routes render the 404 page', async ({ page }) => {
   await page.goto('/nope-not-here')
   await expect(page.getByText(/404|not found/i).first()).toBeVisible()
 })
+
+test('tags selected tracks into a bin that survives a reload', async ({ page }) => {
+  await page.goto('/app?demo=1')
+  const boxes = page.locator('tbody tr input[type="checkbox"]')
+  await boxes.nth(0).check()
+  await boxes.nth(1).check()
+  await page.locator('.panel-actions summary').click()
+  await page.getByRole('button', { name: 'Tag selected (2)' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Tag name, e.g. Gym').fill('Road trip')
+  await dialog.getByRole('button', { name: 'Add tag', exact: true }).click()
+  await expect(dialog.getByText('2/2')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Done' }).last().click()
+
+  await page.reload()
+  await page.locator('.dimension-btn', { hasText: 'Tags' }).click()
+  const bin = page.locator('.bin', { hasText: 'Road trip' })
+  await bin.locator('.bin-name').click()
+  await expect(page.locator('tbody tr:not(.spacer)')).toHaveCount(2)
+
+  page.on('dialog', (confirm) => void confirm.accept())
+  await bin.getByTitle('Delete this tag').click()
+  await expect(bin).toHaveCount(0)
+})

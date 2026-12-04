@@ -1,5 +1,6 @@
 import type { CustomBinRule, Track } from '../types'
 import { matchCustomBin } from '../studio/customBins'
+import type { TagMap } from '../studio/tags'
 import { familiesFor } from './genres'
 
 export type OYMCategory =
@@ -16,6 +17,7 @@ export type OYMCategory =
   | 'duration'
   | 'sources'
   | 'custom'
+  | 'tags'
 
 export const UNPLAYLISTED_BIN_ID = 'liked-unplaylisted'
 
@@ -34,7 +36,8 @@ export interface OYMBin {
 export function computeAllOYMBins(
   tracks: Track[],
   sourceLabel?: string,
-  customRules: CustomBinRule[] = []
+  customRules: CustomBinRule[] = [],
+  tags: TagMap = {}
 ): Record<OYMCategory, OYMBin[]> {
   const categories: Record<OYMCategory, Map<string, { label: string; trackIds: Set<string>; artists: Set<string>; totalBpm: number; totalEnergy: number }>> = {
     genres: new Map(),
@@ -50,6 +53,7 @@ export function computeAllOYMBins(
     duration: new Map(),
     sources: new Map(),
     custom: new Map(),
+    tags: new Map(),
   }
 
   const getOrCreate = (cat: OYMCategory, id: string, label: string) => {
@@ -248,6 +252,8 @@ export function computeAllOYMBins(
 
     if (track.unplaylisted) record('sources', UNPLAYLISTED_BIN_ID, 'Liked, in no playlist')
 
+    for (const name of tags[track.id] ?? []) record('tags', `tag-${name.toLowerCase()}`, name)
+
     // 8. CUSTOM (user-defined rules)
     for (const rule of customRules) {
       if (matchCustomBin(track, rule)) {
@@ -286,6 +292,7 @@ export function computeAllOYMBins(
     duration: 'Duration',
     sources: 'Sources',
     custom: 'Custom',
+    tags: 'Tags',
   }
 
   const result: Record<OYMCategory, OYMBin[]> = {
@@ -302,6 +309,7 @@ export function computeAllOYMBins(
     duration: [],
     sources: [],
     custom: [],
+    tags: [],
   }
 
   // OYM parity: hide bins with fewer than 3 tracks, pin "(unclassified…)" last
@@ -320,8 +328,8 @@ export function computeAllOYMBins(
         avgBpm: data.trackIds.size ? Math.round(data.totalBpm / data.trackIds.size) : undefined,
         avgEnergy: data.trackIds.size ? Math.round((data.totalEnergy / data.trackIds.size) * 100) : undefined,
       }))
-      // The cleanup bin is useful even with a single song left
-      .filter((b) => b.trackCount >= 3 || b.id === UNPLAYLISTED_BIN_ID)
+      // Tags are deliberate and the cleanup bin matters down to the last song
+      .filter((b) => b.trackCount >= 3 || cat === 'tags' || b.id === UNPLAYLISTED_BIN_ID)
       .sort((a, b) => {
         if (isUnclassified(a.label) && !isUnclassified(b.label)) return 1
         if (!isUnclassified(a.label) && isUnclassified(b.label)) return -1
