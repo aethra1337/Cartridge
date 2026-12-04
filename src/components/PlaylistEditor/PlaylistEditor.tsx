@@ -27,6 +27,9 @@ export default function PlaylistEditorModal({
   onClose: () => void
 }) {
   const t = useT()
+  // Any other backend is the demo: the wording must not claim Spotify changes
+  const pretend = backend !== spotifyBackend
+  const saving = t(pretend ? 'savingDemo' : 'savingToSpotify')
   const [playlists, setPlaylists] = useState<Awaited<ReturnType<PlaylistBackend['list']>> | null>(null)
   const [choice, setChoice] = useState('')
   const [loaded, setLoaded] = useState<{ id: string; rows: Row[] } | null>(null)
@@ -126,12 +129,12 @@ export default function PlaylistEditorModal({
   }
 
   const run = async (task: (progress: (done: number, total: number) => void) => Promise<unknown>, success: string) => {
-    setBusy(t('savingToSpotify'))
+    setBusy(saving)
     setError('')
     setDone('')
     setConfirming(false)
     try {
-      await task((n, total) => setBusy(`${t('savingToSpotify')} ${n}/${total}`))
+      await task((n, total) => setBusy(`${saving} ${n}/${total}`))
       setDone(success)
     } catch (e) {
       setError(messageOf(e))
@@ -147,7 +150,7 @@ export default function PlaylistEditorModal({
   const apply = () => {
     const playlist = playlists?.find((p) => p.id === choice)
     if (!playlist) return
-    void run((progress) => applyEdit(playlist, before, after, progress, backend), t('playlistSaved'))
+    void run((progress) => applyEdit(playlist, before, after, progress, backend), t(pretend ? 'playlistSavedDemo' : 'playlistSaved'))
   }
 
   const close = () => {
@@ -293,7 +296,7 @@ export default function PlaylistEditorModal({
             <span>
               {removed.size} {t('willRemove')} · {moved} {t('moveSteps')}
               {moved > SLOW_MOVES && ` — ${t('slowEdit')}`}
-              {confirming && <strong role="alert">{t('confirmEditNote')}</strong>}
+              {confirming && <strong role="alert">{t(pretend ? 'confirmEditDemoNote' : 'confirmEditNote')}</strong>}
             </span>
           )}
           <button className="button button-light" onClick={close} disabled={Boolean(busy)}>
