@@ -6,10 +6,12 @@ import NotFound from './pages/NotFound'
 import {
   Check,
   Download,
+  FileUp,
   Headphones,
   History,
   Layers,
   Link2,
+  ListMusic,
   ListPlus,
   LogOut,
   Music2,
@@ -38,6 +40,7 @@ import {
   parsePlaylistId,
   pauseDevicePlayback,
   playUrisOnDevice,
+  SpotifyApiError,
   type SpotifyPlaylistItem,
 } from './lib/spotify/api'
 import { decidePlaybackMode, ensurePlayer, getPlayerDeviceId, pauseFullPlayback, teardownPlayer } from './lib/spotify/player'
@@ -57,6 +60,7 @@ import { copyText } from './lib/studio/clipboard'
 import { exportBackup, importBackup } from './lib/cache/backup'
 import { createSavedView, loadSavedViews, saveSavedViews, sourceKey, MAX_SAVED_VIEWS, type SavedView } from './lib/studio/savedViews'
 import { deleteTag, listTags, loadTags, saveTags, type TagMap } from './lib/studio/tags'
+import { applyMeasured, camelot, decodeText, importMeasured, loadMeasured, saveMeasured, type MeasuredMap } from './lib/studio/measured'
 import { queryTracks, resolveView, SORT_KEYS, type SortKey } from './lib/studio/applyView'
 import { clearSnapshot, saveSnapshot } from './lib/studio/librarySnapshot'
 import type { CustomBinRule, Track } from './lib/types'
@@ -68,6 +72,7 @@ const StatsView = lazy(() => import('./components/StatsView/StatsView'))
 const ShareCardModal = lazy(() => import('./components/ShareCard/ShareCard'))
 const WhatsNewModal = lazy(() => import('./components/WhatsNew/WhatsNew'))
 const SyncHistoryModal = lazy(() => import('./components/SyncHistory/SyncHistory'))
+const PlaylistEditorModal = lazy(() => import('./components/PlaylistEditor/PlaylistEditor'))
 const TagEditorModal = lazy(() => import('./components/TagEditor/TagEditor'))
 const PlaylistTargetModal = lazy(() => import('./components/PlaylistTarget/PlaylistTarget'))
 
@@ -135,7 +140,11 @@ function Studio() {
   // Refresh-proof studio: restore last session (selection, filters, sorts)
   const [persisted] = useState(() => loadStudioState(isDemo))
   const [token, setToken] = useState(getAccessToken())
-  const [tracks, setTracks] = useState<Track[]>([])
+  const [cachedTracks, setTracks] = useState<Track[]>([])
+  // Imported BPM / key values are laid over the estimates for everything below
+  const [measured, setMeasured] = useState<MeasuredMap>(() => loadMeasured(isDemo))
+  const tracks = useMemo(() => applyMeasured(cachedTracks, measured), [cachedTracks, measured])
+  const measuredInputRef = useRef<HTMLInputElement | null>(null)
   const [lastSync, setLastSync] = useState<SyncHistoryRecord | null>(null)
   const [spotifyLiveCount, setSpotifyLiveCount] = useState<number | null>(null)
   const [syncProgress, setSyncProgress] = useState<SyncProgress | null>(null)
@@ -208,6 +217,22 @@ function Studio() {
   }
   const removeTagEverywhere = (name: string) => {
     if (window.confirm(`${t('deleteTagConfirm')} "${name}"`)) updateTags(deleteTag(tags, name))
+  }
+
+  const updateMeasured = (next: MeasuredMap) => {
+    setMeasured(next)
+    return saveMeasured(isDemo, next)
+  }
+  const importMeasuredFile = (file: File | undefined) => {
+    if (!file) return
+    void file
+      .arrayBuffer()
+      .then((buffer) => {
+        const result = importMeasured(decodeText(buffer), tracks)
+        if (!updateMeasured({ ...measured, ...result.values })) throw new Error(t('measuredNotSaved'))
+        setNotice({ message: `${t('measuredDone')}: ${result.matched} / ${result.rows}`, type: result.matched ? 'success' : 'info' })
+      })
+      .catch((error: unknown) => setNotice({ message: error instanceof Error ? error.message : String(error), type: 'error' }))
   }
 
   // Saved views (named filter snapshots)
@@ -306,6 +331,8 @@ function Studio() {
   const [playingKind, setPlayingKind] = useState<'full' | 'preview' | null>(null)
   const [playerDeviceId, setPlayerDeviceId] = useState<string | null>(null)
   const [isPremium, setIsPremium] = useState<boolean | null>(null)
+  // Spotify answers 403 to accounts that are not on the app's allowlist
+  const [notAllowed, setNotAllowed] = useState(false)
   const [lastSelectedIndex, setLastSelectedIndex] = useState<number | null>(null)
   const [isSavingPlaylist, setIsSavingPlaylist] = useState(false)
   const audioRef = useRef<HTMLAudioElement | null>(null)
@@ -316,6 +343,7 @@ function Studio() {
   const [whatsNewOpen, setWhatsNewOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [playlistTarget, setPlaylistTarget] = useState<PlaylistTargetState | null>(null)
+  const [playlistEditorOpen, setPlaylistEditorOpen] = useState(false)
   const restoreInputRef = useRef<HTMLInputElement | null>(null)
 
   const downloadBackup = () => {
@@ -341,6 +369,7 @@ function Studio() {
       .then((count) =>
         loadStoredTracks().then(() => {
           setTags(loadTags(false))
+          setMeasured(loadMeasured(false))
           return count
         })
       )
@@ -476,6 +505,7 @@ function Studio() {
       teardownPlayer()
       setPlayerDeviceId(null)
       setIsPremium(null)
+      setNotAllowed(false)
       setPlayingId(null)
       setPlayingKind(null)
       return
@@ -484,6 +514,7 @@ function Studio() {
     getCurrentUser()
       .then((user) => {
         if (cancelled) return
+        setNotAllowed(false)
         if (user.product && user.product !== 'premium') {
           setIsPremium(false)
         } else {
@@ -496,7 +527,9 @@ function Studio() {
             .catch(() => {})
         }
       })
-      .catch(() => {})
+      .catch((error: unknown) => {
+        if (!cancelled && error instanceof SpotifyApiError && error.status === 403) setNotAllowed(true)
+      })
     return () => {
       cancelled = true
     }
@@ -1063,7 +1096,7 @@ useEffect(() => {
       `"${String(value ?? '').replace(/"/g, '""')}"`
     const header = [
       'Title', 'Artist', 'Album', 'Top Genre', 'Year', 'Added', 'BPM',
-      'Energy %', 'Dance %', 'Valence %', 'Popularity', 'Duration', 'Spotify ID', 'Tags',
+      'Energy %', 'Dance %', 'Valence %', 'Popularity', 'Duration', 'Spotify ID', 'Tags', 'Imported key',
     ]
     const lines = filteredTracks.map((tr) =>
       [
@@ -1081,6 +1114,7 @@ useEffect(() => {
         `${Math.floor(tr.durationMs / 60000)}:${String(Math.floor(tr.durationMs / 1000) % 60).padStart(2, '0')}`,
         tr.id,
         tags[tr.id]?.join('; ') ?? '',
+        tr.measured?.key !== undefined ? camelot(tr.measured.key, tr.measured.mode ?? 1) : '',
       ]
         .map(esc)
         .join(',')
@@ -1359,18 +1393,26 @@ useEffect(() => {
 
       </div>
 
+      {notAllowed && !isDemo && (
+        <div className="access-notice" role="alert">
+          <strong>{t('notAllowedTitle')}</strong>
+          <p>{t('notAllowedBody')}</p>
+          <a className="button button-accent" href="/app?demo=1">{t('tryDemo')}</a>
+        </div>
+      )}
+
       {/* OYM intro + collection summary (playlistmachinery parity) */}
       {!tracks.length && !syncProgress && (
         <div className="oym-intro">
           <h2>Get your music collection in order</h2>
-          <p>Saved tracks or your playlists — binned by artist, year, date added, duration and more. Nothing is removed: playlists only change when you press save or add.</p>
+          <p>Saved tracks or your playlists — binned by artist, year, date added, duration and more. Playlists only change when you save or confirm.</p>
           <ol>
             <li><strong>Select</strong> what music you&apos;d like to organize above (Liked Songs or a specific playlist).</li>
             <li><strong>Click</strong> on Organize your music. If this is your first visit, you will be asked to login.</li>
             <li><strong>Login</strong> with Spotify — Cartridge places all tracks into bins: Artists, Years, Decades, Added, Duration and more.</li>
             <li><strong>Pick</strong> a bin. View properties, plot tracks, preview songs.</li>
             <li><strong>Select</strong> tracks → they land in your <strong>Staging Playlist</strong>.</li>
-            <li><strong>Save</strong> the staging playlist to Spotify. Or append it to a playlist you own. Songs are never removed.</li>
+            <li><strong>Save</strong> the staging playlist to Spotify. Or append it to a playlist you own, or tidy one up with Edit a playlist.</li>
           </ol>
         </div>
       )}
@@ -1601,9 +1643,25 @@ useEffect(() => {
                 <button onClick={() => openPlaylistTarget({ mode: 'add', tracks: filteredTracks })} disabled={!filteredTracks.length}>
                   <ListPlus size={14} /> {t('addToExisting')} ({filteredTracks.length})
                 </button>
+                <button
+                  onClick={() => {
+                    if (token) setPlaylistEditorOpen(true)
+                    else setNotice({ message: t('connectFirst'), type: 'info', action: { label: t('connectSpotify'), onClick: () => loginWithSpotify(true) } })
+                  }}
+                >
+                  <ListMusic size={14} /> {t('editPlaylist')}
+                </button>
                 <button onClick={() => setTagEditorOpen(true)} disabled={!stagedTracks.length}>
                   <Tag size={14} /> {t('tagSelected')} ({stagedTracks.length})
                 </button>
+                <button onClick={() => measuredInputRef.current?.click()} disabled={!tracks.length}>
+                  <FileUp size={14} /> {t('importMeasured')}
+                </button>
+                {Object.keys(measured).length > 0 && (
+                  <button onClick={() => window.confirm(t('clearMeasuredConfirm')) && updateMeasured({})}>
+                    <X size={14} /> {t('clearMeasured')} ({Object.keys(measured).length})
+                  </button>
+                )}
                 <button onClick={exportFilteredCsv} disabled={!filteredTracks.length}>
                   <Download size={14} /> {t('exportCsv')} ({filteredTracks.length})
                 </button>
@@ -1723,7 +1781,12 @@ useEffect(() => {
                 )}
               </div>
 
-              {hasEstimates && <p className="estimate-note">≈ {t('estimateNote')}</p>}
+              {hasEstimates && (
+                <p className="estimate-note">
+                  ≈ {t('estimateNote')}
+                  {Object.keys(measured).length > 0 && ` ${t('measuredNote')}`}
+                </p>
+              )}
 
               {/* Insights Bar */}
               <div className="insights">
@@ -1824,7 +1887,12 @@ useEffect(() => {
                         <td className="genre-cell">{track.artistGenres[0] ? genreLabel(track.artistGenres[0], lang) : '—'}</td>
                         <td>{track.year || '—'}</td>
                         <td>{new Date(track.addedAt).toLocaleDateString()}</td>
-                        <td>{track.audioFeatures ? Math.round(track.audioFeatures.tempo) : '—'}</td>
+                        <td
+                          className={track.measured?.tempo ? 'measured' : undefined}
+                          title={track.measured?.key !== undefined ? camelot(track.measured.key, track.measured.mode ?? 1) : undefined}
+                        >
+                          {track.audioFeatures ? Math.round(track.audioFeatures.tempo) : '—'}
+                        </td>
                         <td>{track.audioFeatures ? `${Math.round(track.audioFeatures.energy * 100)}%` : '—'}</td>
                         <td>{track.audioFeatures ? `${Math.round(track.audioFeatures.danceability * 100)}%` : '—'}</td>
                         <td>{track.audioFeatures ? `${Math.round(track.audioFeatures.valence * 100)}%` : '—'}</td>
@@ -2035,6 +2103,24 @@ useEffect(() => {
       {historyOpen && (
         <Suspense fallback={null}>
           <SyncHistoryModal onClose={() => setHistoryOpen(false)} />
+        </Suspense>
+      )}
+
+      <input
+        ref={measuredInputRef}
+        type="file"
+        accept=".csv,.tsv,.txt,text/csv,text/plain"
+        data-testid="measured-file"
+        hidden
+        onChange={(e) => {
+          importMeasuredFile(e.target.files?.[0])
+          e.target.value = ''
+        }}
+      />
+
+      {playlistEditorOpen && token && (
+        <Suspense fallback={null}>
+          <PlaylistEditorModal tracks={tracks} onClose={() => setPlaylistEditorOpen(false)} />
         </Suspense>
       )}
 
@@ -2417,7 +2503,10 @@ function StagingView({
             <small>
               {track.artist} · {track.album}
             </small>
-            <b>{track.audioFeatures ? `${Math.round(track.audioFeatures.tempo)} BPM` : '—'}</b>
+            <b className={track.measured?.tempo ? 'measured' : undefined}>
+              {track.audioFeatures ? `${Math.round(track.audioFeatures.tempo)} BPM` : '—'}
+              {track.measured?.key !== undefined && ` · ${camelot(track.measured.key, track.measured.mode ?? 1)}`}
+            </b>
             <button
               style={{ background: 'none', border: 0, cursor: 'pointer', color: 'var(--text-muted)' }}
               title="Remove from staging"

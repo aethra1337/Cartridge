@@ -340,7 +340,7 @@ export async function getAudioFeatures(trackIds: string[]) {
 
 const toTrackUri = (item: string): string | null => {
   const clean = item.trim()
-  if (clean.startsWith('spotify:track:')) return clean
+  if (clean.startsWith('spotify:track:') || clean.startsWith('spotify:episode:')) return clean
   const id = clean.replace(/[^a-zA-Z0-9]/g, '')
   return id ? `spotify:track:${id}` : null
 }
@@ -348,16 +348,61 @@ const toTrackUri = (item: string): string | null => {
 /** Append songs to the end of a playlist. Never removes or reorders anything. */
 export async function addTracksToPlaylist(playlistId: string, trackUrisOrIds: string[]): Promise<void> {
   const uris = trackUrisOrIds.map(toTrackUri).filter((uri): uri is string => Boolean(uri))
-  const base = `/playlists/${encodeURIComponent(playlistId)}`
   for (let index = 0; index < uris.length; index += 100) {
-    const init = { method: 'POST', body: JSON.stringify({ uris: uris.slice(index, index + 100) }) }
-    try {
-      await request(`${base}/items`, init)
-    } catch (error) {
-      // Extended-quota apps may still only serve the old path.
-      if (!(error instanceof SpotifyApiError) || error.status !== 404) throw error
-      await request(`${base}/tracks`, init)
+    const body = JSON.stringify({ uris: uris.slice(index, index + 100) })
+    await playlistRequest(playlistId, '', { method: 'POST', body })
+  }
+}
+
+/** Call the playlist items path; extended-quota apps may still only serve `/tracks`. */
+async function playlistRequest<T>(playlistId: string, query: string, init?: RequestInit, legacyBody?: string): Promise<T> {
+  const base = `/playlists/${encodeURIComponent(playlistId)}`
+  try {
+    return await request<T>(`${base}/items${query}`, init)
+  } catch (error) {
+    if (!(error instanceof SpotifyApiError) || error.status !== 404) throw error
+    return request<T>(`${base}/tracks${query}`, legacyBody ? { ...init, body: legacyBody } : init)
+  }
+}
+
+export async function removeFromPlaylist(playlistId: string, uris: string[]): Promise<void> {
+  for (let index = 0; index < uris.length; index += 100) {
+    const list = uris.slice(index, index + 100).map((uri) => ({ uri }))
+    await playlistRequest(playlistId, '', { method: 'DELETE', body: JSON.stringify({ items: list }) }, JSON.stringify({ tracks: list }))
+  }
+}
+
+/** Move `length` entries starting at `start` so they sit before `insertBefore`. */
+export async function movePlaylistRange(playlistId: string, start: number, insertBefore: number, length: number): Promise<void> {
+  const body = JSON.stringify({ range_start: start, insert_before: insertBefore, range_length: length })
+  await playlistRequest(playlistId, '', { method: 'PUT', body })
+}
+
+export interface PlaylistEntry {
+  uri: string | null
+  name: string
+  artist: string
+}
+
+/** Every entry in playlist order, including episodes, local files and unavailable ones. */
+export async function getPlaylistEntries(playlistId: string): Promise<PlaylistEntry[]> {
+  type Song = { uri?: string; name?: string; artists?: { name: string }[] }
+  type Raw = { item?: Song | null; track?: Song | boolean | null }
+  const entries: PlaylistEntry[] = []
+  for (;;) {
+    const page = await playlistRequest<{ items?: Raw[]; total: number }>(
+      playlistId,
+      `?offset=${entries.length}&limit=50&additional_types=track,episode`
+    )
+    for (const raw of page.items ?? []) {
+      const song = raw.item ?? (typeof raw.track === 'object' ? raw.track : null)
+      entries.push({
+        uri: song?.uri ?? null,
+        name: song?.name ?? '',
+        artist: song?.artists?.map((a) => a.name).join(', ') ?? '',
+      })
     }
+    if (!page.items?.length || entries.length >= page.total) return entries
   }
 }
 

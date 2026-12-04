@@ -1,5 +1,6 @@
 import { database } from './database'
 import type { Track } from '../types'
+import { loadMeasured, sanitizeMeasured, saveMeasured, type MeasuredMap } from '../studio/measured'
 import { loadTags, mergeTags, sanitizeTags, saveTags, type TagMap } from '../studio/tags'
 
 export interface LibraryBackup {
@@ -10,6 +11,7 @@ export interface LibraryBackup {
   tracks: Track[]
   /** Absent in backups made before tagging existed. */
   tags?: TagMap
+  measured?: MeasuredMap
 }
 
 function isTrack(value: unknown): value is Track {
@@ -18,7 +20,7 @@ function isTrack(value: unknown): value is Track {
   return typeof v.id === 'string' && typeof v.uri === 'string' && typeof v.name === 'string'
 }
 
-/** Serialize the on-device library and the user's tags (never tokens). */
+/** Serialize the on-device library, tags and imported values (never tokens). */
 export async function exportBackup(): Promise<string> {
   const tracks = await database.tracks.toArray()
   const payload: LibraryBackup = {
@@ -28,6 +30,7 @@ export async function exportBackup(): Promise<string> {
     trackCount: tracks.length,
     tracks,
     tags: loadTags(false),
+    measured: loadMeasured(false),
   }
   return JSON.stringify(payload)
 }
@@ -52,7 +55,10 @@ export async function importBackup(raw: string): Promise<number> {
   const stale = keys.filter((id) => !fresh.has(id))
   if (stale.length) await database.tracks.bulkDelete(stale)
   // Merge, so restoring an older file never drops tags added since
-  const tags = sanitizeTags((JSON.parse(raw) as LibraryBackup).tags)
+  const extras = JSON.parse(raw) as LibraryBackup
+  const tags = sanitizeTags(extras.tags)
   if (!saveTags(false, mergeTags(loadTags(false), tags))) throw new Error('Could not store the tags from this backup.')
+  const measured = { ...loadMeasured(false), ...sanitizeMeasured(extras.measured) }
+  if (!saveMeasured(false, measured)) throw new Error('Could not store the imported values from this backup.')
   return tracks.length
 }

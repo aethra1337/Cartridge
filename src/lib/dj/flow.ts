@@ -1,4 +1,5 @@
 import type { Track } from '../types'
+import { camelot } from '../studio/measured'
 
 function feat(track: Track) {
   const f = track.audioFeatures
@@ -10,6 +11,19 @@ function feat(track: Track) {
   }
 }
 
+/** Extra cost for a harmonic clash. Only imported keys count: estimates would be noise. */
+function keyPenalty(a: Track, b: Track): number {
+  const from = a.measured
+  const to = b.measured
+  if (from?.key === undefined || to?.key === undefined) return 0
+  const x = camelot(from.key, from.mode ?? 1)
+  const y = camelot(to.key, to.mode ?? 1)
+  const steps = Math.abs(parseInt(x, 10) - parseInt(y, 10))
+  const distance = Math.min(steps, 12 - steps)
+  // Compatible on the Camelot wheel: same number, or one step with the same letter
+  return distance === 0 || (distance === 1 && x.at(-1) === y.at(-1)) ? 0 : 0.15
+}
+
 /** Cost of mixing a -> b. Lower = smoother transition. Roughly 0..1+. */
 export function transitionCost(a: Track, b: Track): number {
   const fa = feat(a)
@@ -18,7 +32,7 @@ export function transitionCost(a: Track, b: Track): number {
   const energy = Math.abs(fa.energy - fb.energy)
   const valence = Math.abs(fa.valence - fb.valence) * 0.5
   const dance = Math.abs(fa.dance - fb.dance) * 0.5
-  return bpm * 0.45 + energy * 0.3 + valence * 0.125 + dance * 0.125
+  return bpm * 0.45 + energy * 0.3 + valence * 0.125 + dance * 0.125 + keyPenalty(a, b)
 }
 
 /** 0..100 score for a single transition. */

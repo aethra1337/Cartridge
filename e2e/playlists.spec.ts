@@ -56,6 +56,18 @@ async function fakeSpotify(page: Page) {
     if (match) {
       const playlist = playlists[match[1]]
       if (playlist.owner !== 'me') return json({ error: { message: 'Forbidden' } }, 403)
+      const uriOf = (id: string) => `spotify:track:${id}`
+      if (request.method() === 'DELETE') {
+        const { items } = request.postDataJSON() as { items: { uri: string }[] }
+        playlist.ids = playlist.ids.filter((id) => !items.some((item) => item.uri === uriOf(id)))
+        return json({ snapshot_id: 'x' })
+      }
+      if (request.method() === 'PUT') {
+        const { range_start: start, insert_before: before, range_length: length } = request.postDataJSON() as Record<string, number>
+        const range = playlist.ids.splice(start, length)
+        playlist.ids.splice(before > start ? before - length : before, 0, ...range)
+        return json({ snapshot_id: 'x' })
+      }
       if (request.method() === 'POST') {
         const { uris } = request.postDataJSON() as { uris: string[] }
         playlist.ids.push(...uris.map((uri) => uri.split(':')[2]))
@@ -117,4 +129,27 @@ test('unplaylisted bin, append to a playlist and smart playlist updates', async 
   await dialog.getByRole('button', { name: 'Add songs (1)' }).click()
   await expect(dialog).toBeHidden()
   expect(spotify.writes.at(-1)).toEqual({ playlist: 'fresh', uris: ['spotify:track:a6'] })
+})
+
+test('edits a playlist only after confirming, and can undo it', async ({ page }) => {
+  const spotify = await fakeSpotify(page)
+  spotify.playlists.gym.ids = ['a1', 'a2', 'a3', 'a4']
+  await page.goto('/app')
+  await expect(page.getByText('5 tracks · Your Saved Tracks')).toBeVisible()
+
+  await page.locator('.panel-actions summary').click()
+  await page.getByRole('button', { name: 'Edit a playlist' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('PLAYLIST', { exact: true }).selectOption('gym')
+  await dialog.getByRole('button', { name: 'Remove: Song a2' }).click()
+  await dialog.getByRole('button', { name: 'Move up: Song a4' }).click()
+  await dialog.getByRole('button', { name: 'Save changes' }).click()
+  expect(spotify.playlists.gym.ids).toEqual(['a1', 'a2', 'a3', 'a4'])
+  await dialog.getByRole('button', { name: 'Yes, change the playlist' }).click()
+  await expect(dialog.getByText('Playlist updated.')).toBeVisible()
+  expect(spotify.playlists.gym.ids).toEqual(['a1', 'a4', 'a3'])
+
+  await dialog.getByRole('button', { name: 'Undo last edit: Gym' }).click()
+  await expect(dialog.getByText('The edit was undone.')).toBeVisible()
+  expect(spotify.playlists.gym.ids).toEqual(['a1', 'a2', 'a3', 'a4'])
 })

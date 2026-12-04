@@ -37,6 +37,8 @@
 - Sync Liked Songs, a single playlist, or your full library (liked songs plus every owned and followed playlist, de-duplicated).
 - Browse automatic bins: artists, release years, decades, date added, duration, styles, tempo and moods (the last two from estimated audio values). Genres, genre families, popularity and custom genre rules work only when Spotify returns that data.
 - Tag selected songs yourself; each tag becomes a bin you can combine, filter and turn into a smart playlist. Tags survive syncs and are included in backups.
+- Edit a playlist you own or collaborate on: remove songs and repeats, drag or sort the order, confirm, and undo the last edit.
+- Import measured BPM and key from a CSV or tab-separated export; they replace the estimates and make DJ flow key-aware.
 - Combine bins from any category: include (match any or all) and exclude.
 - Virtualized track table with column picker, library statistics and a responsive layout.
 - Range filters for BPM, energy, valence, danceability, popularity, acousticness, instrumentalness, speechiness, liveness, loudness, year, duration and recency, plus an explicit switch.
@@ -87,7 +89,7 @@ Apps in Spotify's Development Mode are restricted (see the [February 2026 migrat
 - Spotify may return no artist genres at all. Genre bins are then hidden and audio estimates use a generic profile.
 - Artist genres may cost one request per artist. They are cached for 30 days; if a sync hits the rate limit, sync again later to continue.
 - Popularity is not returned, so it shows as unknown.
-- `/audio-features` is closed to newer apps. Missing BPM, energy, mood and other audio values are **estimates** generated from genre profiles (`src/lib/oym/audioIntelligence.ts`), not measurements.
+- `/audio-features` is closed to newer apps. Missing BPM, energy, mood and other audio values are **estimates** generated from genre profiles (`src/lib/oym/audioIntelligence.ts`), not measurements, unless you import your own.
 
 ## Scripts
 
@@ -107,7 +109,7 @@ Apps in Spotify's Development Mode are restricted (see the [February 2026 migrat
 
 ## How it works
 
-No backend. Spotify PKCE auth runs in the browser, tokens live in `localStorage`. Tracks and artist genres are cached in IndexedDB via Dexie, and disconnecting wipes them. New playlists are always created as private. Existing playlists only ever get songs appended, after you confirm.
+No backend. Spotify PKCE auth runs in the browser, tokens live in `localStorage`. Tracks and artist genres are cached in IndexedDB via Dexie, and disconnecting wipes them. New playlists are always created as private. Existing playlists change only after you confirm; edits use remove and move requests only, and keep an undo copy.
 
 ## Project structure
 
@@ -120,6 +122,7 @@ No backend. Spotify PKCE auth runs in the browser, tokens live in `localStorage`
 - `src/components/WhatsNew/` — new tracks since last sync
 - `src/components/PlaylistTarget/` — append to a playlist, link and update smart playlists
 - `src/components/TagEditor/` — manual tags on the selected tracks
+- `src/components/PlaylistEditor/`, `src/lib/playlist/` — remove and reorder, with undo
 - `src/components/ShareCard/` — shareable playlist card
 - `src/lib/spotify/` — PKCE auth plus API client and playback
 - `src/lib/cache/` — Dexie database, sync, hydration, backup

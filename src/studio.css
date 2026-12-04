@@ -637,3 +637,27 @@
 .tag-row { display: flex; align-items: center; gap: 8px; }
 .tag-row > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .tag-row small { color: var(--text-muted); }
+
+/* Account not on the Spotify allowlist */
+.access-notice { margin: 12px 20px; padding: 16px; border: 1px solid var(--accent); border-radius: 8px; }
+.access-notice p { margin: 6px 0 12px; color: var(--text-muted); }
+.access-notice a { display: inline-flex; text-decoration: none; }
+
+/* Playlist editor */
+.modal-card.modal-wide { max-width: 680px; width: 100%; }
+.editor-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.editor-tools select { background: transparent; color: inherit; border: 1px solid var(--border-light); border-radius: 8px; padding: 0 10px; font: inherit; font-size: 12px; }
+.editor-tools option { background: #1b140e; }
+.editor-list { list-style: none; margin: 0; padding: 0; max-height: 45vh; overflow: auto; }
+.editor-list li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border-light); cursor: grab; }
+.editor-list li.removed .editor-title { text-decoration: line-through; opacity: 0.45; }
+.editor-list button { background: none; border: 0; padding: 4px; color: var(--text-muted); cursor: pointer; }
+.editor-list button:disabled { opacity: 0.3; cursor: default; }
+.editor-pos { width: 34px; color: var(--text-muted); font-size: 11px; }
+.editor-title { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.editor-title small { color: var(--text-muted); }
+.editor-footer { flex-wrap: wrap; }
+.editor-footer > span { margin-right: auto; font-size: 12px; display: flex; flex-direction: column; }
+
+/* Values imported from the user's file */
+.measured { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }

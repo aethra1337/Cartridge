@@ -45,3 +45,19 @@ test('tags selected tracks into a bin that survives a reload', async ({ page }) 
   await bin.getByTitle('Delete this tag').click()
   await expect(bin).toHaveCount(0)
 })
+
+test('imports measured BPM and key over the estimates', async ({ page }) => {
+  await page.goto('/app?demo=1')
+  const row = page.locator('tbody tr:not(.spacer)').first()
+  const title = (await row.locator('.title-text').textContent())!
+  const artist = (await row.locator('.artist-cell').textContent())!
+  await page.getByTestId('measured-file').setInputFiles({
+    name: 'bpm.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(`Title,Artist,BPM,Key\n"${title}","${artist}",177,8A`),
+  })
+  await expect(page.getByText('Matched rows: 1 / 1')).toBeVisible()
+  await expect(row.locator('td.measured')).toHaveText('177')
+  await page.reload()
+  await expect(page.locator('td.measured')).toHaveAttribute('title', '8A')
+})
