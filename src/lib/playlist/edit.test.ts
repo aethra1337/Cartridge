@@ -19,7 +19,8 @@ vi.mock('../spotify/api', () => ({
   }),
 }))
 
-import { applyEdit, loadUndo, planMoves, undoEdit } from './edit'
+import { spotifyBackend } from './backend'
+import { applyEdit, planMoves, undoEdit } from './edit'
 
 const t = (id: string) => `spotify:track:${id}`
 const list = (ids: string) => ids.split('').map(t)
@@ -64,7 +65,7 @@ describe('applyEdit and undoEdit', () => {
     expect(fake.keys).toEqual(after)
     await undoEdit(record)
     expect(fake.keys).toEqual(before)
-    expect(loadUndo()).toBeNull()
+    expect(spotifyBackend.loadUndo()).toBeNull()
   })
 
   it('writes nothing when the playlist changed meanwhile', async () => {
@@ -79,7 +80,7 @@ describe('applyEdit and undoEdit', () => {
     fake.keys.push(t('new'))
     await expect(undoEdit(record)).rejects.toThrow('added')
     expect(fake.keys).toEqual([t('a'), t('new')])
-    expect(loadUndo()).not.toBeNull()
+    expect(spotifyBackend.loadUndo()).not.toBeNull()
   })
 
   it('never removes a local file', async () => {

@@ -78,11 +78,13 @@ export function sanitizeTags(raw: unknown): TagMap {
   return Object.fromEntries(entries)
 }
 
-export function loadTags(demo: boolean): TagMap {
+/** `seed` is used only while nothing has ever been stored. */
+export function loadTags(demo: boolean, seed: TagMap = {}): TagMap {
   try {
-    return sanitizeTags(JSON.parse(localStorage.getItem(keyFor(demo)) || 'null'))
+    const raw = localStorage.getItem(keyFor(demo))
+    return raw === null ? seed : sanitizeTags(JSON.parse(raw))
   } catch {
-    return {}
+    return seed
   }
 }
 

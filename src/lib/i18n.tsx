@@ -369,6 +369,9 @@ const dict = {
   measuredDone: { en: 'Matched rows', tr: 'Eşleşen satır' },
   measuredNote: { en: 'Underlined BPM values were imported from your file.', tr: 'Altı çizili BPM değerleri senin dosyandan alındı.' },
   measuredNotSaved: { en: 'Your browser could not save the imported values.', tr: 'Tarayıcın içe aktarılan değerleri kaydedemedi.' },
+  // Demo showcase
+  demoNoWrite: { en: 'The demo never writes to Spotify. Connect your account and open your own library to save playlists.', tr: 'Demo Spotify’a hiçbir şey yazmaz. Liste kaydetmek için hesabını bağlayıp kendi arşivini aç.' },
+  demoEditorNote: { en: 'A pretend playlist: edit freely, nothing is sent to Spotify and a reload resets it.', tr: 'Temsili bir liste: dilediğin gibi düzenle; Spotify’a hiçbir şey gönderilmez, sayfa yenilenince sıfırlanır.' },
   // WhatsNew tabs
   addedTab: { en: 'Added', tr: 'Eklenenler' },
   removedTab: { en: 'Removed', tr: 'Silinenler' },

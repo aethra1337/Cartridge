@@ -61,6 +61,7 @@ import { exportBackup, importBackup } from './lib/cache/backup'
 import { createSavedView, loadSavedViews, saveSavedViews, sourceKey, MAX_SAVED_VIEWS, type SavedView } from './lib/studio/savedViews'
 import { deleteTag, listTags, loadTags, saveTags, type TagMap } from './lib/studio/tags'
 import { applyMeasured, camelot, decodeText, importMeasured, loadMeasured, saveMeasured, type MeasuredMap } from './lib/studio/measured'
+import { DEMO_MEASURED, DEMO_TAGS, demoBackend } from './lib/demo/showcase'
 import { queryTracks, resolveView, SORT_KEYS, type SortKey } from './lib/studio/applyView'
 import { clearSnapshot, saveSnapshot } from './lib/studio/librarySnapshot'
 import type { CustomBinRule, Track } from './lib/types'
@@ -142,7 +143,7 @@ function Studio() {
   const [token, setToken] = useState(getAccessToken())
   const [cachedTracks, setTracks] = useState<Track[]>([])
   // Imported BPM / key values are laid over the estimates for everything below
-  const [measured, setMeasured] = useState<MeasuredMap>(() => loadMeasured(isDemo))
+  const [measured, setMeasured] = useState<MeasuredMap>(() => loadMeasured(isDemo, isDemo ? DEMO_MEASURED : {}))
   const tracks = useMemo(() => applyMeasured(cachedTracks, measured), [cachedTracks, measured])
   const measuredInputRef = useRef<HTMLInputElement | null>(null)
   const [lastSync, setLastSync] = useState<SyncHistoryRecord | null>(null)
@@ -209,7 +210,7 @@ function Studio() {
   const [customKeywords, setCustomKeywords] = useState('')
 
   // Manual tags (stored per track id, independent of syncs)
-  const [tags, setTags] = useState<TagMap>(() => loadTags(isDemo))
+  const [tags, setTags] = useState<TagMap>(() => loadTags(isDemo, isDemo ? DEMO_TAGS : {}))
   const [tagEditorOpen, setTagEditorOpen] = useState(false)
   const updateTags = (next: TagMap) => {
     setTags(next)
@@ -991,8 +992,17 @@ useEffect(() => {
   const sortMark = (key: SortKey) => (sorts[0]?.key === key ? (sorts[0].direction === 1 ? ' ↑' : ' ↓') : '')
   const sortState = (key: SortKey) => (sorts[0]?.key === key ? (sorts[0].direction === 1 ? 'ascending' : 'descending') : undefined)
 
+  const demoEditor = useMemo(() => (isDemo ? demoBackend(buildDemoTracks()) : undefined), [isDemo])
+
+  // The demo holds made-up songs: nothing from it may be written to a real account
+  const refuseDemoWrite = () => {
+    if (isDemo) setNotice({ message: t('demoNoWrite'), type: 'info' })
+    return isDemo
+  }
+
   // Generic Spotify Playlist Creator & Exporter
   const createAndExportPlaylist = async (title: string, trackList: Track[], desc: string) => {
+    if (refuseDemoWrite()) return
     if (!token) {
       setNotice({
         message: 'Connect Spotify before creating a playlist.',
@@ -1036,6 +1046,7 @@ useEffect(() => {
 
   // Appending to existing playlists, and smart playlists (a saved view linked to one)
   const openPlaylistTarget = (next: PlaylistTargetState) => {
+    if (refuseDemoWrite()) return
     if (!token) {
       setNotice({
         message: t('connectFirst'),
@@ -1645,7 +1656,7 @@ useEffect(() => {
                 </button>
                 <button
                   onClick={() => {
-                    if (token) setPlaylistEditorOpen(true)
+                    if (token || isDemo) setPlaylistEditorOpen(true)
                     else setNotice({ message: t('connectFirst'), type: 'info', action: { label: t('connectSpotify'), onClick: () => loginWithSpotify(true) } })
                   }}
                 >
@@ -2118,9 +2129,14 @@ useEffect(() => {
         }}
       />
 
-      {playlistEditorOpen && token && (
+      {playlistEditorOpen && (token || isDemo) && (
         <Suspense fallback={null}>
-          <PlaylistEditorModal tracks={tracks} onClose={() => setPlaylistEditorOpen(false)} />
+          <PlaylistEditorModal
+            tracks={tracks}
+            backend={demoEditor}
+            note={isDemo ? t('demoEditorNote') : undefined}
+            onClose={() => setPlaylistEditorOpen(false)}
+          />
         </Suspense>
       )}
 

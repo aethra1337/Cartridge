@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test'
 test('landing renders and links the demo studio', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: /organize your music/i })).toBeVisible()
-  await page.getByRole('link', { name: /demoyu dene|try the demo/i }).click()
+  await page.getByRole('link', { name: /demoyu dene|try the demo/i }).first().click()
   await expect(page).toHaveURL(/\/app\?demo=1/)
 })
 
@@ -30,14 +30,14 @@ test('tags selected tracks into a bin that survives a reload', async ({ page }) 
   await page.locator('.panel-actions summary').click()
   await page.getByRole('button', { name: 'Tag selected (2)' }).click()
   const dialog = page.getByRole('dialog')
-  await dialog.getByLabel('Tag name, e.g. Gym').fill('Road trip')
+  await dialog.getByLabel('Tag name, e.g. Gym').fill('Study')
   await dialog.getByRole('button', { name: 'Add tag', exact: true }).click()
   await expect(dialog.getByText('2/2')).toBeVisible()
   await dialog.getByRole('button', { name: 'Done' }).last().click()
 
   await page.reload()
   await page.locator('.dimension-btn', { hasText: 'Tags' }).click()
-  const bin = page.locator('.bin', { hasText: 'Road trip' })
+  const bin = page.locator('.bin', { hasText: 'Study' })
   await bin.locator('.bin-name').click()
   await expect(page.locator('tbody tr:not(.spacer)')).toHaveCount(2)
 
@@ -59,5 +59,28 @@ test('imports measured BPM and key over the estimates', async ({ page }) => {
   await expect(page.getByText('Matched rows: 1 / 1')).toBeVisible()
   await expect(row.locator('td.measured')).toHaveText('177')
   await page.reload()
-  await expect(page.locator('td.measured')).toHaveAttribute('title', '8A')
+  await expect(row.locator('td.measured')).toHaveAttribute('title', '8A')
+})
+
+test('demo shows ready-made tags and a playlist to tidy, without calling Spotify', async ({ page }) => {
+  const calls: string[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('api.spotify.com')) calls.push(request.url())
+  })
+  await page.goto('/app?demo=1')
+  await page.locator('.dimension-btn', { hasText: 'Tags' }).click()
+  await expect(page.locator('.bin', { hasText: 'Workout' })).toBeVisible()
+
+  await page.locator('.panel-actions summary').click()
+  await page.getByRole('button', { name: 'Edit a playlist' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('PLAYLIST', { exact: true }).selectOption('demo-playlist')
+  await expect(dialog.locator('.editor-list li')).toHaveCount(10)
+  await dialog.getByRole('button', { name: 'Remove repeats' }).click()
+  await dialog.getByRole('button', { name: 'Save changes' }).click()
+  await dialog.getByRole('button', { name: 'Yes, change the playlist' }).click()
+  await expect(dialog.locator('.editor-list li')).toHaveCount(9)
+  await dialog.getByRole('button', { name: /Undo last edit/ }).click()
+  await expect(dialog.locator('.editor-list li')).toHaveCount(10)
+  expect(calls).toEqual([])
 })

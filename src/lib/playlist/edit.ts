@@ -5,7 +5,8 @@
  * stops halfway then leaves every kept song in place, and moves keep their
  * original "added" dates.
  */
-import { addTracksToPlaylist, getPlaylistEntries, movePlaylistRange, removeFromPlaylist, type PlaylistEntry } from '../spotify/api'
+import type { PlaylistEntry } from '../spotify/api'
+import { spotifyBackend, type PlaylistBackend, type UndoRecord } from './backend'
 
 /** Stand-in for entries Spotify returns without a URI. They can only be moved. */
 const UNKNOWN = '?'
@@ -14,6 +15,8 @@ export const entryKey = (entry: PlaylistEntry) => entry.uri ?? UNKNOWN
 
 /** Local files and unavailable entries cannot be added back, so they stay. */
 export const isRemovable = (key: string) => key.startsWith('spotify:track:') || key.startsWith('spotify:episode:')
+
+type Progress = (done: number, total: number) => void
 
 export interface Move {
   start: number
@@ -52,49 +55,20 @@ export function planMoves(current: string[], target: string[]): Move[] {
   return moves
 }
 
-export interface UndoRecord {
-  playlistId: string
-  name: string
-  before: string[]
-  after: string[]
-  at: number
-}
-
-const UNDO_KEY = 'cartridge.playlistUndo.v1'
-
-export function loadUndo(): UndoRecord | null {
-  try {
-    const raw = JSON.parse(localStorage.getItem(UNDO_KEY) || 'null') as Partial<UndoRecord> | null
-    return raw && typeof raw.playlistId === 'string' && Array.isArray(raw.before) && Array.isArray(raw.after)
-      ? (raw as UndoRecord)
-      : null
-  } catch {
-    return null
-  }
-}
-
-export const clearUndo = () => {
-  try {
-    localStorage.removeItem(UNDO_KEY)
-  } catch {
-    // nothing to clear
-  }
-}
-
-const readKeys = async (playlistId: string) => (await getPlaylistEntries(playlistId)).map(entryKey)
+const readKeys = async (backend: PlaylistBackend, playlistId: string) => (await backend.entries(playlistId)).map(entryKey)
 
 /** Bring a playlist to `target`: remove the surplus, append the shortfall, then move. */
-async function conform(playlistId: string, target: string[], onProgress?: (done: number, total: number) => void) {
+async function conform(backend: PlaylistBackend, playlistId: string, target: string[], onProgress?: Progress) {
   const wanted = counts(target)
   const surplus = (keys: string[]) => [...counts(keys)].filter(([key, n]) => n > (wanted.get(key) ?? 0)).map(([key]) => key)
 
-  let keys = await readKeys(playlistId)
+  let keys = await readKeys(backend, playlistId)
   const extra = surplus(keys)
   if (extra.some((key) => !isRemovable(key))) throw new Error('This playlist holds items that cannot be removed safely.')
   if (extra.length) {
     // Removing a URI drops its copies; wanted ones are appended again below
-    await removeFromPlaylist(playlistId, extra)
-    keys = await readKeys(playlistId)
+    await backend.remove(playlistId, extra)
+    keys = await readKeys(backend, playlistId)
     if (surplus(keys).length) throw new Error('Spotify did not remove every selected song.')
   }
 
@@ -102,13 +76,13 @@ async function conform(playlistId: string, target: string[], onProgress?: (done:
   const missing = [...wanted].flatMap(([key, n]) => Array<string>(Math.max(0, n - (have.get(key) ?? 0))).fill(key))
   if (missing.length) {
     if (missing.some((key) => !isRemovable(key))) throw new Error('Some items can no longer be restored.')
-    await addTracksToPlaylist(playlistId, missing)
-    keys = await readKeys(playlistId)
+    await backend.add(playlistId, missing)
+    keys = await readKeys(backend, playlistId)
   }
 
   const moves = planMoves(keys, target)
   for (const [index, move] of moves.entries()) {
-    await movePlaylistRange(playlistId, move.start, move.insertBefore, move.length)
+    await backend.move(playlistId, move.start, move.insertBefore, move.length)
     onProgress?.(index + 1, moves.length)
   }
 }
@@ -118,19 +92,16 @@ export async function applyEdit(
   playlist: { id: string; name: string },
   before: string[],
   after: string[],
-  onProgress?: (done: number, total: number) => void
+  onProgress?: Progress,
+  backend: PlaylistBackend = spotifyBackend
 ): Promise<UndoRecord> {
-  if (!sameOrder(await readKeys(playlist.id), before)) {
+  if (!sameOrder(await readKeys(backend, playlist.id), before)) {
     throw new Error('The playlist changed in Spotify since it was opened. Open it again.')
   }
   const record: UndoRecord = { playlistId: playlist.id, name: playlist.name, before, after, at: Date.now() }
   // Stored before the first write, so even an interrupted edit can be undone
-  try {
-    localStorage.setItem(UNDO_KEY, JSON.stringify(record))
-  } catch {
-    throw new Error('Your browser could not store an undo copy, so nothing was changed.')
-  }
-  await conform(playlist.id, after, onProgress)
+  if (!backend.saveUndo(record)) throw new Error('Your browser could not store an undo copy, so nothing was changed.')
+  await conform(backend, playlist.id, after, onProgress)
   return record
 }
 
@@ -138,13 +109,13 @@ export async function applyEdit(
  * Restore the order and songs from before the edit. Refuses when songs were
  * added elsewhere since, because restoring would delete them.
  */
-export async function undoEdit(record: UndoRecord, onProgress?: (done: number, total: number) => void): Promise<void> {
+export async function undoEdit(record: UndoRecord, onProgress?: Progress, backend: PlaylistBackend = spotifyBackend): Promise<void> {
   const before = counts(record.before)
   const after = counts(record.after)
-  const foreign = [...counts(await readKeys(record.playlistId))].some(
+  const foreign = [...counts(await readKeys(backend, record.playlistId))].some(
     ([key, n]) => n > Math.max(before.get(key) ?? 0, after.get(key) ?? 0)
   )
   if (foreign) throw new Error('Songs were added to this playlist after the edit, so undo would delete them.')
-  await conform(record.playlistId, record.before, onProgress)
-  clearUndo()
+  await conform(backend, record.playlistId, record.before, onProgress)
+  backend.clearUndo()
 }

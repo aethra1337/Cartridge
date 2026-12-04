@@ -171,11 +171,13 @@ export function sanitizeMeasured(raw: unknown): MeasuredMap {
   return Object.fromEntries(entries)
 }
 
-export function loadMeasured(demo: boolean): MeasuredMap {
+/** `seed` is used only while nothing has ever been stored. */
+export function loadMeasured(demo: boolean, seed: MeasuredMap = {}): MeasuredMap {
   try {
-    return sanitizeMeasured(JSON.parse(localStorage.getItem(demo ? DEMO_KEY : KEY) || 'null'))
+    const raw = localStorage.getItem(demo ? DEMO_KEY : KEY)
+    return raw === null ? seed : sanitizeMeasured(JSON.parse(raw))
   } catch {
-    return {}
+    return seed
   }
 }
 

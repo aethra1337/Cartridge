@@ -166,9 +166,14 @@ export default function Landing() {
               {t('openStudio')} <ArrowRight size={14} />
             </Link>
           ) : (
-            <button className="button button-accent" onClick={() => loginWithSpotify(true)}>
-              <Headphones size={14} /> {t('connectSpotify')}
-            </button>
+            <>
+              <button className="button button-light" onClick={() => loginWithSpotify(true)}>
+                <Headphones size={14} /> {t('connectSpotify')}
+              </button>
+              <Link className="button button-accent" to="/app?demo=1">
+                {t('tryDemo')} <ArrowRight size={14} />
+              </Link>
+            </>
           )}
         </div>
       </header>
@@ -235,12 +240,16 @@ export default function Landing() {
                 {t('openStudio')} <ArrowRight size={14} />
               </Link>
             ) : (
-              <button className="button button-accent" onClick={() => loginWithSpotify(true)}>
-                <Headphones size={14} /> {t('connectSpotify')}
-              </button>
+              <>
+                <Link className="button button-accent" to="/app?demo=1">
+                  {t('tryDemo')} <ArrowRight size={14} />
+                </Link>
+                <button className="button button-light" onClick={() => loginWithSpotify(true)}>
+                  <Headphones size={14} /> {t('connectSpotify')}
+                </button>
+              </>
             )}
             <a className="button button-light" href="#how">{t('seeHow')}</a>
-            <Link className="button button-light" to="/app?demo=1">{t('tryDemo')}</Link>
             <StarBorder href="#features" className="hero-star">✦ {t('exploreBins')}</StarBorder>
           </div>
           <p className="hero-note">
@@ -347,9 +356,9 @@ export default function Landing() {
             {t('openStudio')} <ArrowRight size={14} />
           </Link>
         ) : (
-          <button className="button button-accent" onClick={() => loginWithSpotify(true)}>
-            <Headphones size={14} /> {t('connectSpotify')}
-          </button>
+          <Link className="button button-accent" to="/app?demo=1">
+            {t('tryDemo')} <ArrowRight size={14} />
+          </Link>
         )}
       </section>
 

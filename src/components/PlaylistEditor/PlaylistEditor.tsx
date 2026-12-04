@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowDown, ArrowUp, Check, RotateCcw, Trash2, Undo2, X } from 'lucide-react'
 import { useT } from '../../lib/i18n'
-import { applyEdit, entryKey, isRemovable, loadUndo, planMoves, sameOrder, undoEdit, type UndoRecord } from '../../lib/playlist/edit'
-import { getAllUserPlaylists, getCurrentUser, getPlaylistEntries, isWritablePlaylist, type PlaylistEntry, type SpotifyPlaylistItem } from '../../lib/spotify/api'
+import { spotifyBackend, type PlaylistBackend, type UndoRecord } from '../../lib/playlist/backend'
+import { applyEdit, entryKey, isRemovable, planMoves, sameOrder, undoEdit } from '../../lib/playlist/edit'
+import type { PlaylistEntry } from '../../lib/spotify/api'
 import type { Track } from '../../lib/types'
 
 const PAGE = 200
@@ -14,9 +15,19 @@ type SortBy = 'title' | 'artist' | 'bpm' | 'reverse'
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 /** Remove and reorder songs of a playlist. Nothing is written before the second confirmation. */
-export default function PlaylistEditorModal({ tracks, onClose }: { tracks: Track[]; onClose: () => void }) {
+export default function PlaylistEditorModal({
+  tracks,
+  backend = spotifyBackend,
+  note,
+  onClose,
+}: {
+  tracks: Track[]
+  backend?: PlaylistBackend
+  note?: string
+  onClose: () => void
+}) {
   const t = useT()
-  const [playlists, setPlaylists] = useState<SpotifyPlaylistItem[] | null>(null)
+  const [playlists, setPlaylists] = useState<Awaited<ReturnType<PlaylistBackend['list']>> | null>(null)
   const [choice, setChoice] = useState('')
   const [loaded, setLoaded] = useState<{ id: string; rows: Row[] } | null>(null)
   const [rows, setRows] = useState<Row[]>([])
@@ -27,16 +38,17 @@ export default function PlaylistEditorModal({ tracks, onClose }: { tracks: Track
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [done, setDone] = useState('')
-  const [undo, setUndo] = useState<UndoRecord | null>(loadUndo)
+  const [undo, setUndo] = useState<UndoRecord | null>(() => backend.loadUndo())
   const [reload, setReload] = useState(0)
 
   const bpm = useMemo(() => new Map(tracks.map((tr) => [tr.uri, tr.audioFeatures?.tempo ?? 0])), [tracks])
 
   useEffect(() => {
     let cancelled = false
-    Promise.all([getAllUserPlaylists(), getCurrentUser()])
-      .then(([lists, user]) => {
-        if (!cancelled) setPlaylists(lists.filter((p) => isWritablePlaylist(p, user.id)))
+    backend
+      .list()
+      .then((lists) => {
+        if (!cancelled) setPlaylists(lists)
       })
       .catch((e: unknown) => {
         if (!cancelled) setError(messageOf(e))
@@ -44,12 +56,13 @@ export default function PlaylistEditorModal({ tracks, onClose }: { tracks: Track
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [backend])
 
   useEffect(() => {
     if (!choice) return
     let cancelled = false
-    getPlaylistEntries(choice)
+    backend
+      .entries(choice)
       .then((entries) => {
         if (cancelled) return
         const next = entries.map((entry, row) => ({ ...entry, row }))
@@ -64,7 +77,7 @@ export default function PlaylistEditorModal({ tracks, onClose }: { tracks: Track
     return () => {
       cancelled = true
     }
-  }, [choice, reload])
+  }, [backend, choice, reload])
 
   const ready = loaded !== null && loaded.id === choice
   const before = useMemo(() => loaded?.rows.map(entryKey) ?? [], [loaded])
@@ -123,7 +136,7 @@ export default function PlaylistEditorModal({ tracks, onClose }: { tracks: Track
     } catch (e) {
       setError(messageOf(e))
     } finally {
-      setUndo(loadUndo())
+      setUndo(backend.loadUndo())
       // Always show what Spotify holds now, also after a partial write
       setLoaded(null)
       setReload((n) => n + 1)
@@ -134,7 +147,7 @@ export default function PlaylistEditorModal({ tracks, onClose }: { tracks: Track
   const apply = () => {
     const playlist = playlists?.find((p) => p.id === choice)
     if (!playlist) return
-    void run((progress) => applyEdit(playlist, before, after, progress), t('playlistSaved'))
+    void run((progress) => applyEdit(playlist, before, after, progress, backend), t('playlistSaved'))
   }
 
   const close = () => {
@@ -154,6 +167,7 @@ export default function PlaylistEditorModal({ tracks, onClose }: { tracks: Track
         </div>
 
         <div className="modal-body">
+          {note && <p className="plot-hint">{note}</p>}
           {!playlists && !error && <p>{t('loadingPlaylists')}</p>}
           {playlists && (
             <div className="modal-field">
@@ -174,7 +188,7 @@ export default function PlaylistEditorModal({ tracks, onClose }: { tracks: Track
                 <option value="">{t('choosePlaylist')}</option>
                 {playlists.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name} ({p.tracks.total})
+                    {p.name} ({p.total})
                   </option>
                 ))}
               </select>
@@ -185,7 +199,7 @@ export default function PlaylistEditorModal({ tracks, onClose }: { tracks: Track
             <button
               className="button button-light"
               disabled={Boolean(busy) || changed}
-              onClick={() => void run((progress) => undoEdit(undo, progress), t('undoDone'))}
+              onClick={() => void run((progress) => undoEdit(undo, progress, backend), t('undoDone'))}
             >
               <Undo2 size={14} /> {t('undoLast')}: {undo.name}
             </button>
