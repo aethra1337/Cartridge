@@ -10,7 +10,20 @@ export interface SavedView {
   activeBinId: string
   sorts: { key: string; direction: 1 | -1 }[]
   advanced?: AdvancedFilters
+  /** Set for smart playlists: new matches of this view can be appended to it. */
+  link?: PlaylistLink
 }
+
+export interface PlaylistLink {
+  playlistId: string
+  playlistName: string
+  /** Which synced collection the view was linked on; see `sourceKey`. */
+  source: string
+  updatedAt: number
+}
+
+/** Identifies the synced collection, so a view is never run against another one. */
+export const sourceKey = (sync: { kind: string; label: string } | null) => (sync ? `${sync.kind}:${sync.label}` : '')
 
 export const MAX_SAVED_VIEWS = 20
 const KEY = 'cartridge.views.v1'
@@ -34,6 +47,12 @@ function sanitize(raw: unknown): SavedView[] {
         typeof (v as SavedView).name === 'string'
     )
     .slice(0, MAX_SAVED_VIEWS)
+    .map((v) => (v.link && !isLink(v.link) ? { ...v, link: undefined } : v))
+}
+
+function isLink(raw: unknown): raw is PlaylistLink {
+  const link = raw as Partial<PlaylistLink>
+  return typeof link?.playlistId === 'string' && typeof link.playlistName === 'string' && typeof link.source === 'string'
 }
 
 export function loadSavedViews(): SavedView[] {

@@ -338,6 +338,54 @@ export async function getAudioFeatures(trackIds: string[]) {
   return features
 }
 
+const toTrackUri = (item: string): string | null => {
+  const clean = item.trim()
+  if (clean.startsWith('spotify:track:')) return clean
+  const id = clean.replace(/[^a-zA-Z0-9]/g, '')
+  return id ? `spotify:track:${id}` : null
+}
+
+/** Append songs to the end of a playlist. Never removes or reorders anything. */
+export async function addTracksToPlaylist(playlistId: string, trackUrisOrIds: string[]): Promise<void> {
+  const uris = trackUrisOrIds.map(toTrackUri).filter((uri): uri is string => Boolean(uri))
+  const base = `/playlists/${encodeURIComponent(playlistId)}`
+  for (let index = 0; index < uris.length; index += 100) {
+    const init = { method: 'POST', body: JSON.stringify({ uris: uris.slice(index, index + 100) }) }
+    try {
+      await request(`${base}/items`, init)
+    } catch (error) {
+      // Extended-quota apps may still only serve the old path.
+      if (!(error instanceof SpotifyApiError) || error.status !== 404) throw error
+      await request(`${base}/tracks`, init)
+    }
+  }
+}
+
+/** Ids of every song already in a playlist. */
+export async function getPlaylistTrackIds(playlistId: string): Promise<Set<string>> {
+  const ids = new Set<string>()
+  let offset = 0
+  for (;;) {
+    const page = await getPlaylistTracks(playlistId, offset, 50)
+    for (const { track } of page.items) if (track?.id) ids.add(track.id)
+    offset += page.items.length
+    if (!page.items.length || offset >= page.total) return ids
+  }
+}
+
+/** Songs not yet in the playlist, each listed once, in their original order. */
+export function missingTracks<T extends { id: string }>(tracks: T[], existing: Set<string>): T[] {
+  const seen = new Set(existing)
+  return tracks.filter((track) => {
+    if (seen.has(track.id)) return false
+    seen.add(track.id)
+    return true
+  })
+}
+
+export const isWritablePlaylist = (playlist: SpotifyPlaylistItem, userId: string) =>
+  playlist.collaborative || playlist.owner?.id === userId
+
 export async function createPlaylist(
   name: string,
   trackUrisOrIds: string[],
@@ -350,29 +398,11 @@ export async function createPlaylist(
   })
   if (!playlist?.id) throw new Error('Could not create playlist on Spotify.')
 
-  const uris = trackUrisOrIds
-    .map((item) => {
-      const clean = item.trim()
-      if (clean.startsWith('spotify:track:')) return clean
-      const id = clean.replace(/[^a-zA-Z0-9]/g, '')
-      return id ? `spotify:track:${id}` : null
-    })
-    .filter((uri): uri is string => Boolean(uri))
-
-  for (let index = 0; index < uris.length; index += 100) {
-    const init = { method: 'POST', body: JSON.stringify({ uris: uris.slice(index, index + 100) }) }
-    try {
-      try {
-        await request(`/playlists/${playlist.id}/items`, init)
-      } catch (error) {
-        // Extended-quota apps may still only serve the old path.
-        if (!(error instanceof SpotifyApiError) || error.status !== 404) throw error
-        await request(`/playlists/${playlist.id}/tracks`, init)
-      }
-    } catch (error) {
-      const details = error instanceof Error ? error.message : String(error)
-      throw new Error(`Playlist created, but Spotify rejected adding tracks: ${details}`)
-    }
+  try {
+    await addTracksToPlaylist(playlist.id, trackUrisOrIds)
+  } catch (error) {
+    const details = error instanceof Error ? error.message : String(error)
+    throw new Error(`Playlist created, but Spotify rejected adding tracks: ${details}`)
   }
   return playlist
 }

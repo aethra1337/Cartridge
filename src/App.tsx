@@ -9,6 +9,8 @@ import {
   Headphones,
   History,
   Layers,
+  Link2,
+  ListPlus,
   LogOut,
   Music2,
   Play,
@@ -38,13 +40,13 @@ import {
   type SpotifyPlaylistItem,
 } from './lib/spotify/api'
 import { decidePlaybackMode, ensurePlayer, getPlayerDeviceId, pauseFullPlayback, teardownPlayer } from './lib/spotify/player'
-import { computeAllOYMBins, type OYMBin, type OYMCategory } from './lib/oym/bins'
+import { computeAllOYMBins, UNPLAYLISTED_BIN_ID, type OYMBin, type OYMCategory } from './lib/oym/bins'
 import { PLAYLIST_PRESETS, type PlaylistPreset } from './lib/oym/presets'
 import { estimateAudioFeatures } from './lib/oym/audioIntelligence'
 import { buildDemoTracks } from './lib/demo/tracks'
 import { flowLabel, flowScore, optimizeFlow, transitionScores } from './lib/dj/flow'
 import { LangToggle, useLang, useT } from './lib/i18n'
-import { EMPTY_FILTERS, activeFilterCount, binKey, createFilter, indexBins, sanitizeFilters, toggleBin, type AdvancedFilters } from './lib/oym/filters'
+import { EMPTY_FILTERS, activeFilterCount, binKey, indexBins, sanitizeFilters, toggleBin, type AdvancedFilters } from './lib/oym/filters'
 import { genreLabel } from './lib/oym/genres'
 import { BinChips, RangeFilters } from './components/AdvancedFilters/AdvancedFilters'
 import { loadStudioState, saveStudioState, clearStudioState, MAX_PERSISTED_IDS } from './lib/studio/persist'
@@ -52,7 +54,8 @@ import { buildViewSearch } from './lib/studio/viewParams'
 import { createCustomBin, loadCustomBins, saveCustomBins, MAX_CUSTOM_BINS } from './lib/studio/customBins'
 import { copyText } from './lib/studio/clipboard'
 import { exportBackup, importBackup } from './lib/cache/backup'
-import { createSavedView, loadSavedViews, saveSavedViews, MAX_SAVED_VIEWS, type SavedView } from './lib/studio/savedViews'
+import { createSavedView, loadSavedViews, saveSavedViews, sourceKey, MAX_SAVED_VIEWS, type SavedView } from './lib/studio/savedViews'
+import { queryTracks, resolveView, SORT_KEYS, type SortKey } from './lib/studio/applyView'
 import { clearSnapshot, saveSnapshot } from './lib/studio/librarySnapshot'
 import type { CustomBinRule, Track } from './lib/types'
 
@@ -63,24 +66,13 @@ const StatsView = lazy(() => import('./components/StatsView/StatsView'))
 const ShareCardModal = lazy(() => import('./components/ShareCard/ShareCard'))
 const WhatsNewModal = lazy(() => import('./components/WhatsNew/WhatsNew'))
 const SyncHistoryModal = lazy(() => import('./components/SyncHistory/SyncHistory'))
+const PlaylistTargetModal = lazy(() => import('./components/PlaylistTarget/PlaylistTarget'))
 
   type Tab = 'tracks' | 'plots' | 'staging' | 'compare' | 'stats' | 'duplicates'
 type MusicSourceKind = 'liked' | 'playlist' | 'all'
-type SortKey =
-  | 'name'
-  | 'artist'
-  | 'year'
-  | 'bpm'
-  | 'energy'
-  | 'danceability'
-  | 'valence'
-  | 'acousticness'
-  | 'speechiness'
-  | 'popularity'
-  | 'duration'
-  | 'addedAt'
-  | 'loudness'
-  | 'liveness'
+type PlaylistTargetState =
+  | { mode: 'add'; tracks: Track[] }
+  | { mode: 'link' | 'update'; viewId: string; tracks: Track[] }
 
 // OYM parity: cap rendered rows, always export the full selection
 const ROW_HEIGHT = 40
@@ -95,7 +87,7 @@ const COLUMNS = [
 
 const VALID_TABS: Tab[] = ['tracks', 'plots', 'staging', 'compare', 'stats', 'duplicates']
 const VALID_CATEGORIES: OYMCategory[] = ['genres', 'families', 'artists', 'years', 'tempo', 'moods', 'styles', 'decades', 'added', 'popularity', 'duration', 'sources', 'custom']
-const VALID_SORT_KEYS: SortKey[] = ['name', 'artist', 'year', 'bpm', 'energy', 'danceability', 'valence', 'acousticness', 'speechiness', 'popularity', 'duration', 'addedAt', 'loudness', 'liveness']
+const VALID_SORT_KEYS: readonly string[] = SORT_KEYS
 const VALID_STAGING_ORDERS = ['natural', 'bpm_asc', 'bpm_desc', 'energy_ramp', 'popularity', 'newest']
 
 function fisherYates<T>(list: T[]): T[] {  const arr = [...list]
@@ -243,7 +235,7 @@ function Studio() {
     }
     setActiveBinId(view.activeBinId)
     const validSorts = view.sorts.filter((item): item is { key: SortKey; direction: 1 | -1 } =>
-      (VALID_SORT_KEYS as string[]).includes(item.key)
+      VALID_SORT_KEYS.includes(item.key)
     )
     if (validSorts.length) setSorts(validSorts)
   }
@@ -281,7 +273,7 @@ function Studio() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set(persisted?.selectedIds ?? []))
   const [sorts, setSorts] = useState<{ key: SortKey; direction: 1 | -1 }[]>(() => {
     const valid = (persisted?.sorts ?? []).filter(
-      (s): s is { key: SortKey; direction: 1 | -1 } => (VALID_SORT_KEYS as string[]).includes(s.key)
+      (s): s is { key: SortKey; direction: 1 | -1 } => VALID_SORT_KEYS.includes(s.key)
     )
     return valid.length ? valid : [{ key: 'addedAt', direction: -1 }]
   })
@@ -309,6 +301,7 @@ function Studio() {
   const [shareOpen, setShareOpen] = useState(false)
   const [whatsNewOpen, setWhatsNewOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [playlistTarget, setPlaylistTarget] = useState<PlaylistTargetState | null>(null)
   const restoreInputRef = useRef<HTMLInputElement | null>(null)
 
   const downloadBackup = () => {
@@ -613,6 +606,7 @@ function Studio() {
         setShareOpen(false)
         setWhatsNewOpen(false)
         setHistoryOpen(false)
+        setPlaylistTarget(null)
         return
       }
       if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey) {
@@ -685,7 +679,10 @@ useEffect(() => {
   }, [tracks, sourceLabel, customBins])
 
   const binIndex = useMemo(() => indexBins(allOYMBins), [allOYMBins])
-  const binName = (bin: OYMBin) => (bin.category === 'genres' ? genreLabel(bin.label, lang) : bin.label)
+  const binName = (bin: OYMBin) => {
+    if (bin.id === UNPLAYLISTED_BIN_ID) return t('unplaylistedBin')
+    return bin.category === 'genres' ? genreLabel(bin.label, lang) : bin.label
+  }
 
   // Persist custom bin rules locally
   useEffect(() => {
@@ -772,115 +769,21 @@ useEffect(() => {
     activeFilterCount(advanced) > 0
 
   // Filtered tracks based on bin, multi-filters, and search
-  const filteredTracks = useMemo(() => {
-    const passesAdvanced = createFilter(advanced, binIndex)
-    return tracks
-      .filter((track) => {
-        if (!passesAdvanced(track)) return false
-
-        // Bin check
-        if (activeBinTrackIds && !activeBinTrackIds.has(track.id)) {
-          return false
-        }
-
-        // Search text check
-        if (search.trim()) {
-          const text = `${track.name} ${track.artist} ${track.album}`.toLowerCase()
-          if (!text.includes(search.toLowerCase())) return false
-        }
-
-        const bpm = track.audioFeatures?.tempo || 120
-        const energy = Math.round((track.audioFeatures?.energy !== undefined ? track.audioFeatures.energy : 0.5) * 100)
-        const valence = Math.round((track.audioFeatures?.valence !== undefined ? track.audioFeatures.valence : 0.5) * 100)
-        const dance = Math.round((track.audioFeatures?.danceability !== undefined ? track.audioFeatures.danceability : 0.5) * 100)
-        const pop = track.popularity
-
-        // Range filters
-        if (bpm < minBpm || bpm > maxBpm) return false
-        if (energy < minEnergy || energy > maxEnergy) return false
-        if (valence < minValence || valence > maxValence) return false
-        if (dance < minDance || dance > maxDance) return false
-        if ((minPop > 0 || maxPop < 100) && !(pop >= minPop && pop <= maxPop)) return false
-
-        return true
-      })
-      .sort((a, b) => {
-        for (const sort of sorts) {
-          let valA: number | string = 0
-          let valB: number | string = 0
-
-          if (sort.key === 'name') {
-            valA = a.name.toLowerCase()
-            valB = b.name.toLowerCase()
-          } else if (sort.key === 'artist') {
-            valA = a.artist.toLowerCase()
-            valB = b.artist.toLowerCase()
-          } else if (sort.key === 'year') {
-            valA = a.year || 0
-            valB = b.year || 0
-          } else if (sort.key === 'bpm') {
-            valA = a.audioFeatures?.tempo || 0
-            valB = b.audioFeatures?.tempo || 0
-          } else if (sort.key === 'energy') {
-            valA = a.audioFeatures?.energy || 0
-            valB = b.audioFeatures?.energy || 0
-          } else if (sort.key === 'danceability') {
-            valA = a.audioFeatures?.danceability || 0
-            valB = b.audioFeatures?.danceability || 0
-          } else if (sort.key === 'valence') {
-            valA = a.audioFeatures?.valence || 0
-            valB = b.audioFeatures?.valence || 0
-          } else if (sort.key === 'acousticness') {
-            valA = a.audioFeatures?.acousticness || 0
-            valB = b.audioFeatures?.acousticness || 0
-          } else if (sort.key === 'speechiness') {
-            valA = a.audioFeatures?.speechiness || 0
-            valB = b.audioFeatures?.speechiness || 0
-          } else if (sort.key === 'loudness') {
-            valA = a.audioFeatures?.loudness ?? -60
-            valB = b.audioFeatures?.loudness ?? -60
-          } else if (sort.key === 'liveness') {
-            valA = a.audioFeatures?.liveness || 0
-            valB = b.audioFeatures?.liveness || 0
-          } else if (sort.key === 'popularity') {
-            valA = a.popularity
-            valB = b.popularity
-          } else if (sort.key === 'duration') {
-            valA = a.durationMs
-            valB = b.durationMs
-          } else if (sort.key === 'addedAt') {
-            valA = new Date(a.addedAt).getTime()
-            valB = new Date(b.addedAt).getTime()
-          }
-
-          if (typeof valA === 'string' && typeof valB === 'string') {
-            const cmp = valA.localeCompare(valB)
-            if (cmp !== 0) return cmp * sort.direction
-          } else {
-            const diff = Number(valA) - Number(valB)
-            if (diff !== 0) return diff * sort.direction
-          }
-        }
-        return 0
-      })
-  }, [
-    tracks,
-    activeBinTrackIds,
-    search,
-    minBpm,
-    maxBpm,
-    minEnergy,
-    maxEnergy,
-    minValence,
-    maxValence,
-    minDance,
-    maxDance,
-    minPop,
-    maxPop,
-    sorts,
-    advanced,
-    binIndex,
-  ])
+  const filteredTracks = useMemo(
+    () =>
+      queryTracks(
+        tracks,
+        {
+          search,
+          sliders: { minBpm, maxBpm, minEnergy, maxEnergy, minValence, maxValence, minDance, maxDance, minPop, maxPop },
+          advanced,
+          binTrackIds: activeBinTrackIds,
+          sorts,
+        },
+        binIndex
+      ),
+    [tracks, activeBinTrackIds, search, minBpm, maxBpm, minEnergy, maxEnergy, minValence, maxValence, minDance, maxDance, minPop, maxPop, sorts, advanced, binIndex]
+  )
 
   const virtual = useVirtualRows(filteredTracks.length, ROW_HEIGHT)
   const hasPopularity = useMemo(() => tracks.some((tr) => tr.popularity >= 0), [tracks])
@@ -1068,6 +971,40 @@ useEffect(() => {
       })
     }
   }
+
+  // Appending to existing playlists, and smart playlists (a saved view linked to one)
+  const openPlaylistTarget = (next: PlaylistTargetState) => {
+    if (!token) {
+      setNotice({
+        message: t('connectFirst'),
+        type: 'info',
+        action: { label: t('connectSpotify'), onClick: () => loginWithSpotify(true) },
+      })
+      return
+    }
+    if (!next.tracks.length && next.mode === 'add') return
+    setPlaylistTarget(next)
+  }
+
+  const openSmartPlaylist = (view: SavedView) => {
+    if (syncProgress) return
+    if (view.link && view.link.source !== sourceKey(lastSync)) {
+      setNotice({ message: `${t('wrongSource')} ${view.link.source.replace(/^[a-z]+:/, '')}`, type: 'info' })
+      return
+    }
+    const result = resolveView(tracks, view, binIndex)
+    if (!result.ok) {
+      setNotice({ message: t('viewBinsMissing'), type: 'error' })
+      return
+    }
+    openPlaylistTarget({ mode: view.link ? 'update' : 'link', viewId: view.id, tracks: result.tracks })
+  }
+
+  const targetView =
+    playlistTarget && playlistTarget.mode !== 'add' ? savedViews.find((v) => v.id === playlistTarget.viewId) : undefined
+
+  const setViewLink = (id: string, link: SavedView['link']) =>
+    setSavedViews((current) => current.map((v) => (v.id === id ? { ...v, link } : v)))
 
   // Save Bin Directly as Spotify Playlist
   const saveBinAsPlaylist = async (bin: OYMBin) => {
@@ -1396,14 +1333,14 @@ useEffect(() => {
       {!tracks.length && !syncProgress && (
         <div className="oym-intro">
           <h2>Get your music collection in order</h2>
-          <p>Saved tracks or your playlists — binned by artist, year, date added, duration and more. Nothing is ever changed, only new playlists are saved.</p>
+          <p>Saved tracks or your playlists — binned by artist, year, date added, duration and more. Nothing is removed: playlists only change when you press save or add.</p>
           <ol>
             <li><strong>Select</strong> what music you&apos;d like to organize above (Liked Songs or a specific playlist).</li>
             <li><strong>Click</strong> on Organize your music. If this is your first visit, you will be asked to login.</li>
             <li><strong>Login</strong> with Spotify — Cartridge places all tracks into bins: Artists, Years, Decades, Added, Duration and more.</li>
             <li><strong>Pick</strong> a bin. View properties, plot tracks, preview songs.</li>
             <li><strong>Select</strong> tracks → they land in your <strong>Staging Playlist</strong>.</li>
-            <li><strong>Save</strong> the staging playlist to Spotify. Nothing is ever modified — only new playlists are created.</li>
+            <li><strong>Save</strong> the staging playlist to Spotify. Or append it to a playlist you own. Songs are never removed.</li>
           </ol>
         </div>
       )}
@@ -1616,6 +1553,9 @@ useEffect(() => {
                 <button onClick={() => setSelectedIds(new Set(filteredTracks.map((t) => t.id)))}>
                   <Check size={14} /> {t('selectAll')} ({filteredTracks.length})
                 </button>
+                <button onClick={() => openPlaylistTarget({ mode: 'add', tracks: filteredTracks })} disabled={!filteredTracks.length}>
+                  <ListPlus size={14} /> {t('addToExisting')} ({filteredTracks.length})
+                </button>
                 <button onClick={exportFilteredCsv} disabled={!filteredTracks.length}>
                   <Download size={14} /> {t('exportCsv')} ({filteredTracks.length})
                 </button>
@@ -1703,6 +1643,14 @@ useEffect(() => {
                     {savedViews.map((v) => (
                       <span key={v.id} className="saved-view">
                         <button onClick={() => applySavedView(v.id)}>{v.name}</button>
+                        <button
+                          title={v.link ? `${t('updateSmart')}: ${v.link.playlistName}` : t('linkSmart')}
+                          aria-label={v.link ? `${t('updateSmart')}: ${v.link.playlistName}` : t('linkSmart')}
+                          disabled={!tracks.length || syncProgress !== null}
+                          onClick={() => openSmartPlaylist(v)}
+                        >
+                          {v.link ? <RefreshCw size={11} /> : <Link2 size={11} />}
+                        </button>
                         <button title={t('deleteView')} onClick={() => deleteSavedView(v.id)}>
                           ×
                         </button>
@@ -1982,6 +1930,7 @@ useEffect(() => {
               flowOptimized={stagingOrder !== null}
               onMove={moveStaged}
               onSave={() => createAndExportPlaylist(playlistName, stagedTracks, playlistDescription)}
+              onAddToExisting={() => openPlaylistTarget({ mode: 'add', tracks: stagedTracks })}
               onClear={() => {
                 setSelectedIds(new Set())
                 setStagingOrder(null)
@@ -2030,6 +1979,49 @@ useEffect(() => {
       {historyOpen && (
         <Suspense fallback={null}>
           <SyncHistoryModal onClose={() => setHistoryOpen(false)} />
+        </Suspense>
+      )}
+
+      {/* Append to a playlist / link or update a smart playlist */}
+      {playlistTarget && (playlistTarget.mode === 'add' || targetView) && (
+        <Suspense fallback={null}>
+          <PlaylistTargetModal
+            heading={
+              playlistTarget.mode === 'add'
+                ? t('addToExisting')
+                : `${t(playlistTarget.mode === 'link' ? 'linkSmart' : 'updateSmart')}: ${targetView?.name}`
+            }
+            note={t(playlistTarget.mode === 'add' ? 'appendNote' : 'smartNote')}
+            tracks={playlistTarget.tracks}
+            linking={playlistTarget.mode !== 'add'}
+            newPlaylistName={targetView?.name}
+            target={targetView?.link ? { id: targetView.link.playlistId, name: targetView.link.playlistName } : undefined}
+            onUnlink={
+              targetView?.link
+                ? () => {
+                    setViewLink(targetView.id, undefined)
+                    setPlaylistTarget(null)
+                  }
+                : undefined
+            }
+            onDone={(result) => {
+              if (targetView) {
+                setViewLink(targetView.id, {
+                  playlistId: result.playlistId,
+                  playlistName: result.playlistName,
+                  source: sourceKey(lastSync),
+                  updatedAt: Date.now(),
+                })
+              }
+              setPlaylistTarget(null)
+              setNotice({
+                message: `${result.playlistName}: ${result.added} ${t('songsAdded')}`,
+                url: result.url,
+                type: 'success',
+              })
+            }}
+            onClose={() => setPlaylistTarget(null)}
+          />
         </Suspense>
       )}
 
@@ -2235,6 +2227,7 @@ function StagingView({
   flowOptimized,
   onMove,
   onSave,
+  onAddToExisting,
   onClear,
   onRemove,
   isSaving,
@@ -2250,6 +2243,7 @@ function StagingView({
   flowOptimized: boolean
   onMove: (from: number, to: number) => void
   onSave: () => void
+  onAddToExisting: () => void
   onClear: () => void
   onRemove: (id: string) => void
   isSaving: boolean
@@ -2308,6 +2302,9 @@ function StagingView({
         </label>
         <button className="button button-accent" onClick={onSave} disabled={!tracks.length || isSaving}>
           <Music2 size={15} /> {isSaving ? t('savingToSpotify') : t('saveToSpotify')}
+        </button>
+        <button className="button button-light" onClick={onAddToExisting} disabled={!tracks.length || isSaving}>
+          <ListPlus size={15} /> {t('addToExisting')}
         </button>
       </div>
 

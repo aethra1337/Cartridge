@@ -147,6 +147,23 @@ describe('syncAllTracks', () => {
     expect(last?.trackCount).toBe(TOTAL + 20)
   })
 
+  it('flags liked songs that are in no playlist', async () => {
+    const { tracks } = await syncAllTracks()
+    // 120 liked, 10 of them in the playlist; playlist-only songs are not "liked"
+    expect(tracks.filter((t) => t.unplaylisted)).toHaveLength(TOTAL - 10)
+    expect(tracks.find((t) => t.id === 'track-0')?.unplaylisted).toBe(false)
+    expect(tracks.find((t) => t.id === 'plist-0')?.unplaylisted).toBe(false)
+  })
+
+  it('flags nothing when playlists cannot be listed', async () => {
+    const { getAllUserPlaylists } = await import('../spotify/api')
+    vi.mocked(getAllUserPlaylists).mockRejectedValueOnce(new Error('offline'))
+    const warnings: string[] = []
+    const { tracks } = await syncAllTracks(undefined, (w) => warnings.push(w))
+    expect(tracks.some((t) => t.unplaylisted !== undefined)).toBe(false)
+    expect(warnings.join(' ')).toContain('could not be listed')
+  })
+
   it('works with zero playlists (liked only)', async () => {
     const { getAllUserPlaylists } = await import('../spotify/api')
     vi.mocked(getAllUserPlaylists).mockResolvedValueOnce([])

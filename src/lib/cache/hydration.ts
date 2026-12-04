@@ -402,7 +402,12 @@ export async function syncAllTracks(
   const startedAt = Date.now()
 
   onProgress?.({ percent: 2, tracks: 0, phase: 'Listing your playlists...' })
-  const lists = await getAllUserPlaylists().catch(() => [])
+  // If listing fails we still sync Liked Songs, but cannot tell what is unplaylisted.
+  let listed = true
+  const lists = await getAllUserPlaylists().catch(() => {
+    listed = false
+    return []
+  })
 
   const validLiked = await fetchAllRawItems(
     'liked',
@@ -414,6 +419,8 @@ export async function syncAllTracks(
   )
 
   const seen = new Set(validLiked.map((item) => item.track.id))
+  const likedIds = new Set(seen)
+  const playlisted = new Set<string>()
   const combined: ValidItem[] = [...validLiked]
   let done = 0
   let skipped = 0
@@ -434,6 +441,7 @@ export async function syncAllTracks(
       skipped += 1
     }
     for (const item of items) {
+      playlisted.add(item.track.id)
       if (!seen.has(item.track.id)) {
         seen.add(item.track.id)
         combined.push(item)
@@ -449,7 +457,11 @@ export async function syncAllTracks(
 
   // The UI shows a single warning, so collect and merge them.
   const warnings = skipped ? [`${skipped} playlists skipped: Spotify only shares playlists you own or collaborate on.`] : []
-  const tracks = await enrichRawItems(combined, onProgress, (message) => warnings.push(message))
+  if (!listed) warnings.push('Your playlists could not be listed, so only Liked Songs were synced.')
+  const enriched = await enrichRawItems(combined, onProgress, (message) => warnings.push(message))
+  const tracks = listed
+    ? enriched.map((track) => ({ ...track, unplaylisted: likedIds.has(track.id) && !playlisted.has(track.id) }))
+    : enriched
   if (warnings.length) onWarning?.(warnings.join(' '))
 
   await replaceAllTracks(tracks)

@@ -17,6 +17,8 @@ export type OYMCategory =
   | 'sources'
   | 'custom'
 
+export const UNPLAYLISTED_BIN_ID = 'liked-unplaylisted'
+
 export interface OYMBin {
   id: string
   category: OYMCategory
@@ -244,6 +246,8 @@ export function computeAllOYMBins(
       record('duration', 'very-very-long', 'Very very long')
     }
 
+    if (track.unplaylisted) record('sources', UNPLAYLISTED_BIN_ID, 'Liked, in no playlist')
+
     // 8. CUSTOM (user-defined rules)
     for (const rule of customRules) {
       if (matchCustomBin(track, rule)) {
@@ -316,7 +320,8 @@ export function computeAllOYMBins(
         avgBpm: data.trackIds.size ? Math.round(data.totalBpm / data.trackIds.size) : undefined,
         avgEnergy: data.trackIds.size ? Math.round((data.totalEnergy / data.trackIds.size) * 100) : undefined,
       }))
-      .filter((b) => b.trackCount >= 3)
+      // The cleanup bin is useful even with a single song left
+      .filter((b) => b.trackCount >= 3 || b.id === UNPLAYLISTED_BIN_ID)
       .sort((a, b) => {
         if (isUnclassified(a.label) && !isUnclassified(b.label)) return 1
         if (!isUnclassified(a.label) && isUnclassified(b.label)) return -1

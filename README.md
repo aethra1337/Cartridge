@@ -41,7 +41,9 @@
 - Range filters for BPM, energy, valence, danceability, popularity, acousticness, instrumentalness, speechiness, liveness, loudness, year, duration and recency, plus an explicit switch.
 - Filter and plot audio attributes. Drag a box on the plot to stage many tracks at once.
 - Stage tracks, optimize DJ flow (BPM ramp, energy curve), compare two bins side by side, hunt duplicate releases.
-- Save the result back to Spotify as a new playlist in one click.
+- Save the result back to Spotify as a new playlist, or append it to a playlist you own or collaborate on (songs already there are skipped).
+- Smart playlists: link a saved view to a playlist and add its new matches after each sync. Nothing is ever removed.
+- After an "All of your music" sync, the Sources category lists liked songs that are in none of your readable playlists.
 - Track what is new since your last sync, keep saved views and snapshots, export and import backups.
 - Works as a PWA: static shell works offline, Spotify data always loads fresh from the network.
 
@@ -104,7 +106,7 @@ Apps in Spotify's Development Mode are restricted (see the [February 2026 migrat
 
 ## How it works
 
-No backend. Spotify PKCE auth runs in the browser, tokens live in `localStorage`. Tracks and artist genres are cached in IndexedDB via Dexie, and disconnecting wipes them. New playlists are always created as private.
+No backend. Spotify PKCE auth runs in the browser, tokens live in `localStorage`. Tracks and artist genres are cached in IndexedDB via Dexie, and disconnecting wipes them. New playlists are always created as private. Existing playlists only ever get songs appended, after you confirm.
 
 ## Project structure
 
@@ -115,6 +117,7 @@ No backend. Spotify PKCE auth runs in the browser, tokens live in `localStorage`
 - `src/components/DuplicatesView/` — duplicate-release hunter
 - `src/components/CompareView/` — two-bin comparison
 - `src/components/WhatsNew/` — new tracks since last sync
+- `src/components/PlaylistTarget/` — append to a playlist, link and update smart playlists
 - `src/components/ShareCard/` — shareable playlist card
 - `src/lib/spotify/` — PKCE auth plus API client and playback
 - `src/lib/cache/` — Dexie database, sync, hydration, backup

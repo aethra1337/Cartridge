@@ -171,8 +171,8 @@ const dict = {
   // Landing steps
   step1t: { en: 'Connect', tr: 'Bağlan' },
   step1d: {
-    en: 'Login with Spotify. Cartridge only reads your library — it never edits or deletes anything.',
-    tr: "Spotify ile giriş yap. Cartridge arşivini sadece okur — asla düzenlemez veya silmez.",
+    en: 'Login with Spotify. Cartridge reads your library and never removes anything from it.',
+    tr: "Spotify ile giriş yap. Cartridge arşivini okur ve ondan asla bir şey silmez.",
   },
   step2t: { en: 'Organize', tr: 'Düzenle' },
   step2d: { en: 'Pick Liked Songs or one of your playlists. Everything is sorted into artist, year, decade, date-added and duration bins automatically.', tr: 'Beğenilenleri veya kendi listelerinden birini seç. Her şey sanatçı, yıl, on yıl, eklenme tarihi ve süre kutularına otomatik ayrılır.' },
@@ -185,8 +185,8 @@ const dict = {
   },
   step5t: { en: 'Save', tr: 'Kaydet' },
   step5d: {
-    en: 'One click creates the playlist in your Spotify account. Only new playlists, only when you say so.',
-    tr: "Tek tıkla liste Spotify hesabında oluşur. Sadece yeni listeler, sadece sen istediğinde.",
+    en: 'Create a new playlist or add to one you own. Only when you say so.',
+    tr: "Yeni liste oluştur ya da kendi listene ekle. Sadece sen istediğinde.",
   },
   // Landing features
   feat1t: { en: 'Automatic bins', tr: 'Otomatik kutular' },
@@ -210,8 +210,8 @@ const dict = {
   // Landing FAQ
   faq1q: { en: 'Does Cartridge change or delete my music?', tr: 'Cartridge müziğimi değiştirir veya siler mi?' },
   faq1a: {
-    en: 'No. It only reads your library and creates brand-new playlists when you explicitly press save. Your Liked Songs and existing playlists are never modified.',
-    tr: 'Hayır. Arşivini sadece okur ve yalnızca sen kaydet deyince yepyeni listeler oluşturur. Beğenilenlerin ve listelerin asla değiştirilmez.',
+    en: 'It never deletes or reorders anything. It creates a playlist, or adds songs to one you choose, only after you confirm. Your Liked Songs are never modified.',
+    tr: 'Hiçbir şeyi silmez veya yeniden sıralamaz. Yalnızca sen onaylayınca yeni liste oluşturur ya da seçtiğin listeye şarkı ekler. Beğenilenlerin asla değiştirilmez.',
   },
   faq2q: { en: 'Why are some audio values estimated?', tr: 'Bazı ses değerleri neden tahmini?' },
   faq2a: { en: 'Spotify does not give newer apps its audio data. BPM, energy, mood and similar values are estimates, not measurements. Without genre data they are especially rough. Artist, year, date added and duration are real Spotify data.', tr: 'Spotify yeni uygulamalara ses verisini vermiyor. BPM, enerji, mod ve benzeri değerler ölçüm değil tahmindir; tür verisi yoksa özellikle kabadır. Sanatçı, yıl, eklenme tarihi ve süre gerçek Spotify verisidir.' },
@@ -300,6 +300,28 @@ const dict = {
   explicitOnly: { en: 'Explicit only', tr: 'Sadece explicit' },
   includeBin: { en: 'Combine: include this bin', tr: 'Birleştir: bu kutuyu dahil et' },
   excludeBin: { en: 'Exclude this bin', tr: 'Bu kutuyu hariç tut' },
+  unplaylistedBin: { en: 'Liked, in no playlist', tr: 'Beğenilen ama listesiz' },
+  // Existing & smart playlists
+  addToExisting: { en: 'Add to a playlist', tr: 'Mevcut listeye ekle' },
+  targetPlaylist: { en: 'PLAYLIST', tr: 'LİSTE' },
+  choosePlaylist: { en: 'Choose a playlist…', tr: 'Bir liste seç…' },
+  newPlaylist: { en: '+ New private playlist', tr: '+ Yeni gizli liste' },
+  loadingPlaylists: { en: 'Loading your playlists…', tr: 'Listelerin yükleniyor…' },
+  checkingPlaylist: { en: 'Checking what is already in this playlist…', tr: 'Listede zaten olanlar denetleniyor…' },
+  alreadyThere: { en: 'Already there', tr: 'Zaten listede' },
+  toBeAdded: { en: 'to be added', tr: 'eklenecek' },
+  addSongs: { en: 'Add songs', tr: 'Şarkıları ekle' },
+  songsAdded: { en: 'songs added', tr: 'şarkı eklendi' },
+  appendNote: { en: 'Songs are added to the end. Nothing is removed or reordered, and songs already there are skipped.', tr: 'Şarkılar sona eklenir. Hiçbir şey silinmez veya yeniden sıralanmaz; zaten olanlar atlanır.' },
+  smartNote: { en: 'Updating adds the new matches of this view. Songs that stop matching stay; songs you removed in Spotify come back if they still match.', tr: 'Güncelleme bu görünümün yeni eşleşmelerini ekler. Artık eşleşmeyenler listede kalır; Spotify’da sildiklerin hâlâ eşleşiyorsa geri gelir.' },
+  linkSmart: { en: 'Make smart playlist', tr: 'Akıllı liste yap' },
+  updateSmart: { en: 'Update smart playlist', tr: 'Akıllı listeyi güncelle' },
+  linkOnly: { en: 'Link playlist', tr: 'Listeyi bağla' },
+  unlink: { en: 'Unlink', tr: 'Bağlantıyı kaldır' },
+  targetGone: { en: 'The linked playlist is no longer one you can edit. Unlink it and link another.', tr: 'Bağlı liste artık düzenleyebildiklerin arasında değil. Bağlantıyı kaldırıp başka bir liste bağla.' },
+  wrongSource: { en: 'Sync the collection this smart playlist was linked on first:', tr: 'Önce bu akıllı listenin bağlandığı koleksiyonu eşitle:' },
+  viewBinsMissing: { en: 'A bin used by this view no longer exists, so nothing was changed.', tr: 'Bu görünümün kullandığı bir kutu artık yok; hiçbir şey değiştirilmedi.' },
+  connectFirst: { en: 'Connect Spotify to edit playlists.', tr: 'Listeleri düzenlemek için Spotify’ı bağla.' },
   // WhatsNew tabs
   addedTab: { en: 'Added', tr: 'Eklenenler' },
   removedTab: { en: 'Removed', tr: 'Silinenler' },
