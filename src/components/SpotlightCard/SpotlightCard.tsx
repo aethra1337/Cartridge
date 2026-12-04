@@ -1,4 +1,4 @@
-/* Adapted from React Bits SpotlightCard (MIT, github.com/DavidHDev/react-bits).
+/* Adapted from React Bits SpotlightCard (MIT + Commons Clause, github.com/DavidHDev/react-bits; see THIRD_PARTY_NOTICES.md).
    Brand-tuned: 8px radius, surface background, Sangal Orange spotlight. */
 import { useRef, type MouseEventHandler, type PropsWithChildren } from 'react';
 import './SpotlightCard.css';

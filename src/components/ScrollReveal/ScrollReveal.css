@@ -1,4 +1,4 @@
-/* Adapted from React Bits ScrollReveal (MIT, github.com/DavidHDev/react-bits).
+/* Adapted from React Bits ScrollReveal (MIT + Commons Clause, github.com/DavidHDev/react-bits; see THIRD_PARTY_NOTICES.md).
    Font sizes inherit from the page — only the word mechanics stay. */
 .scroll-reveal {
   margin: 6px 0 20px;

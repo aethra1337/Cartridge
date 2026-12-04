@@ -1,4 +1,4 @@
-/* Adapted from React Bits ScrollReveal (MIT, github.com/DavidHDev/react-bits).
+/* Adapted from React Bits ScrollReveal (MIT + Commons Clause, github.com/DavidHDev/react-bits; see THIRD_PARTY_NOTICES.md).
    Section headings reveal word-by-word while scrolling. Type sizes inherit
    from the page so the brand scale stays intact. */
 import { useEffect, useRef, useMemo, type ReactNode, type RefObject } from 'react';

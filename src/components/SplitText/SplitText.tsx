@@ -1,4 +1,4 @@
-/* Adapted from React Bits SplitText (MIT, github.com/DavidHDev/react-bits).
+/* Adapted from React Bits SplitText (MIT + Commons Clause, github.com/DavidHDev/react-bits; see THIRD_PARTY_NOTICES.md).
    Hero heading character-stagger entrance. Requires gsap + @gsap/react. */
 import { useRef, useEffect, useState, type CSSProperties } from 'react';
 import { gsap } from 'gsap';

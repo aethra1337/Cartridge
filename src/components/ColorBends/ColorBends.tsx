@@ -1,4 +1,4 @@
-/* Adapted from React Bits ColorBends (MIT, github.com/DavidHDev/react-bits). Converted to TypeScript. */
+/* Adapted from React Bits ColorBends (MIT + Commons Clause, github.com/DavidHDev/react-bits; see THIRD_PARTY_NOTICES.md). Converted to TypeScript. */
 import { useEffect, useRef, type CSSProperties } from 'react'
 import * as THREE from 'three'
 import './ColorBends.css'

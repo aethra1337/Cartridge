@@ -20,6 +20,12 @@
 
 ---
 
+## Tour
+
+Tags, then tidying a playlist: remove repeats, sort by BPM, confirm, undo. Recorded in the demo, where nothing is sent to Spotify.
+
+![Tagging bins and editing a playlist in the demo studio](docs/screenshots/tour.gif)
+
 ## Screenshots
 
 | Landing | Studio |
@@ -29,6 +35,10 @@
 | Plot | Stats |
 |---|---|
 | ![Plot view](docs/screenshots/plot.png) | ![Stats view](docs/screenshots/stats.png) |
+
+| Playlist editor |
+|---|
+| ![Playlist editor with a repeated song marked for removal](docs/screenshots/editor.png) |
 
 ---
 
@@ -49,6 +59,20 @@
 - After an "All of your music" sync, the Sources category lists liked songs that are in none of your readable playlists.
 - Track what is new since your last sync, keep saved views and snapshots, export and import backups.
 - Works as a PWA: static shell works offline, Spotify data always loads fresh from the network.
+
+## Technical decisions
+
+**No backend.** Login is OAuth with PKCE, so there is no client secret and nothing to host but static files. Tokens stay in `localStorage`, the library in IndexedDB, and concurrent requests share a single token refresh. The cost: everything is per browser, which is why backup and restore exist.
+
+**Syncs can be interrupted.** A large library takes many requests, and any of them can hit a rate limit or a closed tab. Each fetched page of songs is journaled in IndexedDB, so the next sync continues from there (for up to seven days). The track cache is written only at the end, new rows first and stale rows after, so it is never cleared before its replacement exists. `429` responses are retried after `Retry-After`.
+
+**Editing real playlists without losing songs.** The editor never uses Spotify's "replace items" call, where a failure halfway can leave a playlist truncated. It computes removals, appends and range moves instead ([`src/lib/playlist/edit.ts`](src/lib/playlist/edit.ts)). It refuses to write if the playlist changed since it was opened, stores an undo copy before the first request, never removes local or unavailable entries, and refuses an undo that would delete songs added later.
+
+**Working inside Spotify's limits.** New apps get no audio features, sometimes no genres, and only a few allowlisted users. So audio values are estimates and labelled as such, measured BPM and key can be imported over them, empty categories are hidden, and an account that is not on the allowlist gets an explanation and the demo instead of a broken screen.
+
+**A demo that exercises the real code.** The playlist editor talks to a small backend interface. The demo swaps in an in-memory one, so visitors can run the whole edit and undo flow without an account, and a browser test asserts that no request reaches Spotify.
+
+**Testing.** Vitest covers the logic (bins, filters, edit planning, imports). Playwright drives the demo and a faked Spotify API, including the write paths. CI runs lint, unit tests, build and browser tests.
 
 ## Quick start
 
@@ -113,8 +137,9 @@ No backend. Spotify PKCE auth runs in the browser, tokens live in `localStorage`
 
 ## Project structure
 
-- `src/App.tsx` — shell, sync, bins sidebar, table, staging, wizard
-- `src/pages/` — Landing, Callback, NotFound
+- `src/App.tsx` — routes
+- `src/pages/` — Studio, Landing, Callback, NotFound
+- `src/components/Studio/` — bin sidebar, source toolbar, filters, track table, staging, wizard, playback and sync hooks
 - `src/components/PlotView.tsx` — X/Y/Size scatter plot (click or drag a box to stage)
 - `src/components/StatsView/` — library charts (artists, genres, decades)
 - `src/components/DuplicatesView/` — duplicate-release hunter
@@ -130,7 +155,11 @@ No backend. Spotify PKCE auth runs in the browser, tokens live in `localStorage`
 - `src/lib/oym/` — bins, genre families, filters, presets, audio estimates, duplicate detection
 - `src/lib/demo/` — bundled fictional collection for `/app?demo=1`
 - `src/lib/dj/` — DJ flow scoring and ordering
-- `src/lib/studio/` — persist, custom bins, saved views, snapshots, clipboard
+- `src/lib/studio/` — persisted session, tags, imported values, custom bins, saved views, CSV export
 - `*.test.ts` next to sources — vitest unit tests
 
 See `BRANDKIT.md` for colors, logo and copy rules. Playlist descriptions credit `Created with Cartridge — Organize Your Music`.
+
+## License
+
+[MIT](LICENSE) for Cartridge's own code. A few visual components adapted from React Bits keep their own license; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Cartridge is not affiliated with or endorsed by Spotify.
